@@ -26,7 +26,7 @@ const read = (file) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, '
 const write = (file, data) => fs.writeFileSync(file, JSON.stringify(data) + '\n');
 
 // Is the game what it makes now? A channel that's filed under the game elsewhere doesn't have to say so in every title
-const now50 = (r, filed) => looksGD(r) || (r.videos >= 3 && filed && (r.gdUploads >= 0.3 || r.gdViews >= 0.4));
+const now50 = (r, filed) => looksGD(r) || (r.videos >= 3 && filed && (r.gdUploads >= 0.5 || r.gdViews >= 0.5));
 
 // The list as it is now: raw entries, so nothing about them changes when they're written back
 async function readList(auth) {
@@ -76,6 +76,7 @@ async function main() {
     }
   }));
 
+  // (a language that only has a three-letter code is a joke setting so far: Klingon, sign language)
   const creators = [], review = [], report = [];
   big.slice(0, end).forEach((it, i) => {
     const r = results[i], subs = Number(it.statistics.subscriberCount), name = it.snippet?.title || '';
@@ -87,7 +88,7 @@ async function main() {
     if (fits && !had?.urls.has(url.toLowerCase())) {
       // stopped making the game but still uploading something: the nightly update would call that active again
       const moved = r.uploading === 'no' && r.last && now - r.last < 365 * 864e5;
-      creators.push({ id: (had?.lastId || 0) + creators.length + 1, name, url, type: r.type, uploading: r.uploading, uploadingMode: moved ? 'manual' : 'auto', language: r.language, channelId: it.id });
+      creators.push({ id: (had?.lastId || 0) + creators.length + 1, name, url, type: r.type, uploading: r.uploading, uploadingMode: moved ? 'manual' : 'auto', language: /^[a-z]{3}$/.test(r.language) ? 'English' : r.language, channelId: it.id });
     } else if (close && !fits) review.push({ channelId: it.id, name, url, subs, views: Number(it.statistics.viewCount) || 0, videoCount: Number(it.statistics.videoCount) || 0, avatar: packAvatar(it.snippet?.thumbnails?.medium?.url || it.snippet?.thumbnails?.default?.url || ''),
       type: r.type || 'regular', language: r.language || 'English', uploading: r.uploading || 'rare', gdViews: views, gdUploads: uploads, looksGD: false, sample: r.sample || [], nonGd: r.nonGd || [], source: 'search', note: '', foundAt: at, checkedAt: at });
   });
