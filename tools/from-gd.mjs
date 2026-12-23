@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), FROM = path.resolve(process.argv[2] || path.join(HERE, '../gd-tracker-repo'));
-const VERSION = '1.0.1';           // the ?v= behind the site's own files: raise it with every change to css/ or js/
+const VERSION = '1.0.2';           // the ?v= behind the site's own files: raise it with every change to css/ or js/
 const read = (f) => fs.readFileSync(path.join(FROM, f), 'utf8').replace(/\r\n/g, '\n');
 const mine = (f) => { try { return fs.readFileSync(path.join(HERE, f), 'utf8').replace(/\r\n/g, '\n'); } catch { return ''; } };
 
