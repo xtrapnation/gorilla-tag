@@ -80,8 +80,10 @@ const FILES = {
   'scripts/creator-page.mjs': [], 'scripts/site-data.mjs': [], 'scripts/indexnow.mjs': [],
   'scripts/lists.mjs': [["GILLA_LIST = '';", "GILLA_LIST = 'gilla-youtubers/';"]],
   'scripts/more-lists.mjs': [
-    [/const OTHER_GAME = .*/, () => "const OTHER_GAME = { name: '{other-name}', top: '{other-path}{other-list}/', watch: '{other-path}{other-watch}/' };"],
+    [/const OTHER_GAME = \{.*\};\n/, () => "const OTHER_GAME = { name: '{other-name}', top: '{other-path}{other-list}/', watch: '{other-path}{other-watch}/' };\n"],
     [/const GAME_WORDS = .*\nconst GAME_WORDS_ARE = .*/, () => "const GAME_WORDS = /gorilla\\s?tag|\\bg\\s?tag\\b|\\bgilla/i;\nconst GAME_WORDS_ARE = 'Gorilla Tag or Gilla';"],
+    ['Everyone below uploaded in the last 30 days.', 'Everyone below uploaded in the last 30 days. Videos about Gilla count too.'],
+    ['посвящено Geometry Dash или если он стал известен благодаря этой игре', 'посвящено Gorilla Tag или Gilla либо если он стал известен благодаря этим играм'],
   ],
   'scripts/list-pages.mjs': [
     ['Another game: <a href="/gorilla-tag/most-subscribed-gorilla-tag-youtubers/">most subscribed Gorilla Tag YouTubers</a>', 'Another game: <a href="{other-path}{other-list}/">most subscribed {other-name} YouTubers</a>'],
@@ -153,6 +155,7 @@ function carryOver(html) {             // the numbers and rows in the page are t
   const cut = (s) => { const a = s.indexOf('<!-- TOP100:START'); return a < 0 ? null : [s.indexOf('-->', a) + 3, s.indexOf('<!-- TOP100:END -->')]; };
   const a = cut(html), b = cut(old); html = html.slice(0, a[0]) + (b ? old.slice(...b) : '\n          ') + html.slice(a[1]);
   const links = /<!-- LISTS:START -->[\s\S]*?<!-- LISTS:END -->/;       // which lists there are is different here too
+  if (!links.test(html)) throw new Error('index.html: no LISTS markers');
   html = html.replace(links, () => links.exec(old)?.[0] || '<!-- LISTS:START --><!-- LISTS:END -->');
   return html.replace(/(<input id="search"[^>]* placeholder=")[^"]*"/, `$1${/<input id="search"[^>]* placeholder="([^"]*)"/.exec(old)?.[1] || 'Search creators…'}"`);
 }
