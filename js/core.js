@@ -26,7 +26,7 @@ const CONFIG = {
   clientId: '435236222119-ngk4j1an812ell5cee5tcf1o7r97nf20.apps.googleusercontent.com',
   owners: ['101152331708242621748'],
   siteUrl: 'https://channelranks.com/gorilla-tag/',  // ⚙️ shared links always point here (not localhost)
-  historyStart: '2026-12-24',                // first day of daily history (Pacific) → when 7d / 28d growth become available
+  historyStart: '2026-12-23',                // first day of daily history (Pacific) → when 7d / 28d growth become available
 };
 // The YouTube key for the admin tools lives only in the owner's own browser, never in the code.
 const YT_KEY_STORE = 'gd-tracker-ytkey';
