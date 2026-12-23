@@ -19,7 +19,7 @@ The site is plain HTML, CSS and JavaScript on GitHub Pages, without a build step
 | `scripts/` | the daily update and everything it makes |
 | `backups/` | the full list and its history |
 | `data/`, `v/` | small files the site downloads |
-| `c/`, `es/`, `most-subscribed-gorilla-tag-youtubers/` | pages for search engines and shared links |
+| `c/`, `es/`, `most-subscribed-gorilla-tag-youtubers/`, `gorilla-tag-youtubers-to-watch/`, `gilla-youtubers/` | pages for search engines and shared links |
 | `tools/` | `from-gd.mjs` brings over the code of the [Geometry Dash tracker](https://github.com/xtrapnation/geometry-dash) |
 
 The code comes from the Geometry Dash tracker: change things there first, then run `node tools/from-gd.mjs ../gd-tracker-repo` here and raise `VERSION` in that script. What only this game has (the words that tell a Gorilla Tag video, the colours, the texts) is in that script as well.
