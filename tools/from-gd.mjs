@@ -20,7 +20,7 @@ const UPDATES = `const UPDATES = [
   { version: '1.0', date: '2026-12-23', text: 'The Gorilla Tag YouTuber Tracker is here: subscribers, views, daily growth, rankings, top uploads, compare and milestones. Channels that make Gilla videos are in it too.' },
 ];`;
 
-// Is it a Gorilla Tag video? (scripts/discover.mjs) Gilla counts as well: its own game, made by the same people for the same viewers.
+// Is it a Gorilla Tag video? (scripts/discover.mjs) Gilla counts as well: its own game, with much the same YouTubers and viewers.
 const WORDS = `const STRONG_WORDS = new RegExp([
   'gor+il+a+s?[\\\\s._-]*t+a+g', 'goril+at+a?g', '\\\\bg[\\\\s._-]?tag\\\\b', 'gtag', '#gt\\\\b', '\\\\bgilla', 'gillavr', '#?another ?axiom', 'shiny ?rocks?\\\\b', 'finger ?painter', 'ghost ?codes?\\\\b',
   '\\\\bdaisy ?09\\\\b', '\\\\bj3vu\\\\b', '\\\\bpbbv\\\\b', '\\\\becho ?ghost', 'гор+ил+а\\\\s*т[аэ]г', 'ゴリラ\\\\s?タグ', '고릴라\\\\s?태그',
