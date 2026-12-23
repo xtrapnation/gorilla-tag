@@ -60,7 +60,7 @@ function fromFs(v) {
 }
 
 // ── YouTube ───────────────────────────────────────────────
-let units = 0;
+export let units = 0;
 export async function yt(pathAndQuery, cost = 1) {
   for (let a = 1; a <= 3; a++) {
     units += cost;

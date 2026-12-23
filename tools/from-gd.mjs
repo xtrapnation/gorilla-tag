@@ -17,7 +17,7 @@ const mine = (f) => { try { return fs.readFileSync(path.join(HERE, f), 'utf8').r
 
 // ── What's different ──────────────────────────────────────
 const UPDATES = `const UPDATES = [
-  { version: '1.0', date: '2026-12-24', text: 'The Gorilla Tag YouTuber Tracker is here: subscribers, views, daily growth, rankings, top uploads, compare and milestones. Channels that make Gilla videos are in it too.' },
+  { version: '1.0', date: '2026-12-23', text: 'The Gorilla Tag YouTuber Tracker is here: subscribers, views, daily growth, rankings, top uploads, compare and milestones. Channels that make Gilla videos are in it too.' },
 ];`;
 
 // Is it a Gorilla Tag video? (scripts/discover.mjs) Gilla counts as well: its own game, made by the same people for the same viewers.
@@ -50,7 +50,7 @@ const TEXT = [
 // file → [[find, replace, how many times (1 when left out)], …], done before the changes above
 const FILES = {
   'index.html': [
-    ['for 2,000+ Geometry Dash YouTubers', 'for 1,000+ Geometry Dash YouTubers', 3],
+    ['for 2,000+ Geometry Dash YouTubers', 'for the biggest Geometry Dash YouTubers', 3],
     ['"alternateName":"GD YouTuber Tracker"', '"alternateName":["GTag YouTuber Tracker","GT YouTuber Tracker"]'],
     ['placeholder="e.g. RobTopGames"', 'placeholder="e.g. Gorilla Tag VR"'], ['placeholder="https://www.youtube.com/@RobTopGames"', 'placeholder="https://www.youtube.com/@_GorillaTagVR"'],
     ['<a href="/gorilla-tag/">Gorilla Tag tracker</a>', '<a href="{other-path}">{other-name} tracker</a>'],
@@ -102,19 +102,20 @@ const FILES = {
     token = list.nextPageToken ?? null;
   }
   if (!items.length) return { videos: 0 };
-  const vids = items.map(`], ['const looksGD = ', 'export const looksGD = '], ['async function getAccessToken(', 'export async function getAccessToken('], ['async function yt(', 'export async function yt('], ['const packAvatar = ', 'export const packAvatar = '],
+  const vids = items.map(`], ['const looksGD = ', 'export const looksGD = '], ['async function getAccessToken(', 'export async function getAccessToken('], ['async function yt(', 'export async function yt('], ['let units = 0;', 'export let units = 0;'], ['const packAvatar = ', 'export const packAvatar = '],
     ['(CLEAR ? clearHandled() : main())', "if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) (CLEAR ? clearHandled() : main())"], ["import path from 'node:path';", "import path from 'node:path';\nimport { pathToFileURL } from 'node:url';"],
   ],
   '.github/workflows/update-stats.yml': [
     ["- cron: '5 7 * * *'\n    - cron: '5 8 * * *'\n    - cron: '5 11 * * *'", "- cron: '35 7 * * *'\n    - cron: '35 8 * * *'\n    - cron: '35 11 * * *'"],
     ['    # GitHub\'s clock is UTC', '    # Half an hour after the first tracker on channelranks.com, which uses the same YouTube key.\n    # GitHub\'s clock is UTC'], ['(07:05 UTC = midnight PDT in summer, 08:05 UTC = midnight PST in winter)', '(07:35 UTC = after midnight PDT in summer, 08:35 UTC = after midnight PST in winter)'], ['(07:05 UTC in winter)', '(07:35 UTC in winter)'],
-    ["        type: boolean\n        default: false\n\npermissions", "        type: boolean\n        default: false\n      import:\n        description: 'First time only: make the list from backups/import-seed.json'\n        type: boolean\n        default: false\n\npermissions"],
+    ["        type: boolean\n        default: false\n\npermissions", "        type: boolean\n        default: false\n      import:\n        description: 'Make the list from backups/import-seed.json, or add the channels that are left in it'\n        type: boolean\n        default: false\n      limit:\n        description: 'With the one above: only this many of the biggest (empty: all that are left)'\n        type: string\n        default: ''\n\npermissions"],
     ['the backup file (and store milestone card images)\n  issues: write              # milestone notifications are opened as issues', 'the backup file'],
     ['|| hour === "23";', '|| hour === "23" || !last;   // (no list yet: see "import")'],
-    ['      - name: Fetch stats and save to Firestore\n', `      - name: Make the first list
+    ['      - name: Fetch stats and save to Firestore\n', `      - name: Add the channels from the import list
         if: github.event.inputs.import == 'true'
         run: node scripts/import.mjs
         env:
+          LIMIT: \${{ github.event.inputs.limit }}
           FIREBASE_SERVICE_ACCOUNT: \${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           YT_API_KEY: \${{ secrets.YT_API_KEY }}
 

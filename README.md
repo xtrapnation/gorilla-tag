@@ -1,6 +1,6 @@
 # Gorilla Tag YouTuber Tracker
 
-Subscribers, views, growth and uploads of 1,000+ Gorilla Tag YouTubers, updated every day. Channels that make Gilla videos are in it too.
+Subscribers, views, growth and uploads of the biggest Gorilla Tag YouTubers, updated every day. Channels that make Gilla videos are in it too.
 
 - **[Open the tracker](https://channelranks.com/gorilla-tag/)**: search, rankings, top uploads, compare, milestones
 - [Most subscribed Gorilla Tag YouTubers](https://channelranks.com/gorilla-tag/most-subscribed-gorilla-tag-youtubers/)
