@@ -1,0 +1,639 @@
+// The creator list: filters, sorting, shareable URLs, CSV export, table rows and the Columns picker.
+// Plain scripts that share one global scope, loaded in the order listed in index.html.
+'use strict';
+
+/* ═══════════════ FILTERS ═══════════════ */
+function buildMsel(id, options) {
+  // only rebuilt when the options changed, so an open menu isn't replaced while someone is using it
+  setHtml($('.msel-panel', $('#' + id)), options.map((o) =>
+    `<button type="button" class="msel-opt" data-value="${esc(o.value)}">
+      <span class="box"><svg width="10" height="10" viewBox="0 0 12 12"><path d="M2.5 6.5l2.5 2.5 4.5-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      ${esc(o.label)}<span class="cnt">${o.count.toLocaleString()}</span></button>`).join(''));
+  updateMselLabel(id);
+}
+// The menu button's text, and which options are ticked
+function updateMselLabel(id) {
+  const root = $('#' + id);
+  const key = root.dataset.key;
+  const on = key === 'upload' ? [...state.filters.upload] : langsOn();
+  const base = key === 'upload' ? 'Upload status' : 'Language';
+  let txt = base;
+  if (on.length === 1) txt = key === 'upload' ? UPLOAD[on[0]] : languages().get(on[0])?.label || on[0];
+  else if (on.length > 1) txt = `${base} · ${on.length}`;
+  $('.lbl', root).textContent = txt;
+  $('.field-btn', root).classList.toggle('active', on.length > 0);
+  for (const o of $$('.msel-opt', root)) { const yes = on.includes(o.dataset.value); o.classList.toggle('on', yes); o.setAttribute('aria-pressed', yes); }
+}
+// Every language in the list and how many creators have it
+const languages = perList(() => {
+  const counts = new Map();
+  for (const c of state.creators) {
+    const k = langKey(c);
+    const e = counts.get(k) || { value: k, label: (c.language || 'English').trim(), count: 0 };
+    e.count++;
+    counts.set(k, e);
+  }
+  return counts;
+});
+// The languages picked in the menu or by the link. One that nobody in the list has (an old link) is ignored,
+// instead of showing an empty list for something the menu doesn't even offer.
+const langsOn = () => [...state.filters.lang].filter((v) => !state.creators.length || languages().has(v));
+function renderLangFilter() {
+  const opts = [...languages().values()].sort((a, b) => b.count - a.count);
+  buildMsel('msel-lang', opts);
+  setHtml($('#lang-list'), opts.map((o) => `<option value="${esc(o.label)}">`).join(''));
+  const up = { yes: 0, rare: 0, no: 0 };
+  state.creators.forEach((c) => (up[c.uploading] = (up[c.uploading] || 0) + 1));
+  buildMsel('msel-upload', Object.keys(UPLOAD).map((v) => ({ value: v, label: UPLOAD[v], count: up[v] || 0 })));
+}
+function filtersActive() {
+  return !!(state.q || state.type || state.range.subs || state.range.views || state.filters.upload.size || langsOn().length);
+}
+
+// Size & views sliders. Stepped stops so small and huge channels both get room on the slider.
+const RANGE_STOPS = {
+  subs: [0, 1e3, 2.5e3, 5e3, 1e4, 2.5e4, 5e4, 1e5, 2.5e5, 5e5, 1e6, 2.5e6, 5e6, 1e7, Infinity],
+  // view growth since the last update; the bottom end also includes channels that lost views
+  views: [-Infinity, 0, 1e4, 5e4, 1e5, 2.5e5, 5e5, 1e6, 2.5e6, 5e6, 1e7, 2.5e7, 5e7, 1e8, Infinity],
+};
+const RANGE_VALUE = { subs: (c) => c.subscribers, views: viewDelta };
+function rangeText(key) {
+  const r = state.range[key];
+  if (!r) return 'Any';
+  const s = RANGE_STOPS[key], lo = s[r[0]], hi = s[r[1]];
+  const f = (n) => (key === 'views' ? fmtG(n) : fmtN(n));
+  if (key === 'views' && r[0] === 0 && hi === 0) return 'losing / flat';
+  if (hi === Infinity) return `${f(lo)}+`;
+  if (r[0] === 0) return `up to ${f(hi)}`;
+  return `${f(lo)} – ${f(hi)}`;
+}
+function syncRangeUI() {
+  for (const el of $$('.rng')) {
+    const key = el.dataset.key, max = RANGE_STOPS[key].length - 1;
+    const [lo, hi] = state.range[key] || [0, max];
+    const loIn = $('.lo', el), hiIn = $('.hi', el);
+    loIn.max = hiIn.max = max;
+    loIn.value = lo; hiIn.value = hi;
+    $('.rng-fill', el).style.left = (lo / max) * 100 + '%';
+    $('.rng-fill', el).style.right = (100 - (hi / max) * 100) + '%';
+    $('.rng-val', el).textContent = rangeText(key);
+  }
+  const parts = [];
+  if (state.range.subs) parts.push(`${rangeText('subs')} subs`);
+  if (state.range.views) parts.push(`${rangeText('views')} view growth`);
+  const btn = $('#range-drop .field-btn');
+  $('.lbl', btn).textContent = parts.length ? parts.join(' · ') : 'Size & growth';
+  btn.classList.toggle('active', parts.length > 0);
+  btn.title = parts.join(' · ');      // (the button itself may be too narrow for it)
+}
+
+function clearFilters() {
+  state.q = ''; state.type = '';
+  state.range.subs = null; state.range.views = null;
+  syncRangeUI();
+  state.filters.upload.clear(); state.filters.lang.clear();
+  $('#search').value = '';
+  $$('#type-seg button').forEach((b) => b.classList.toggle('on', b.dataset.type === ''));
+  updateMselLabel('msel-upload'); updateMselLabel('msel-lang');
+  syncUrl();
+  render();
+}
+// The view (search, filters, sort, period) lives in the address bar, so a copied link opens the same list.
+// Defaults are left out to keep links short. Favourites stay out: they're saved per browser.
+const SORT_KEYS = ['rank', 'name', 'subscribers', 'totalViews', 'medianViews', 'videoCount', 'recent', 'subGrowth', 'viewGrowth', 'uploading'];
+const SORT_LABEL = { rank: 'rank', name: 'name', subscribers: 'subscribers', totalViews: 'views', medianViews: 'views per new video', videoCount: 'uploads', recent: 'recent uploads', subGrowth: 'sub growth', viewGrowth: 'view growth', uploading: 'upload status' };
+// Safari allows 100 address changes in 30 seconds and gives an error after that, so while a slider is dragged
+// or someone is typing the address follows about 3 times a second (syncUrlSoon). A few clicks in a row go right away.
+let urlAt = 0, urlTimer = 0;   // urlAt moves up 350 ms with every change; it may be 4 changes ahead of the clock
+function syncUrlSoon() {
+  clearTimeout(urlTimer);
+  const wait = urlAt - 1400 - Date.now();
+  if (wait <= 0) syncUrl(); else urlTimer = setTimeout(syncUrl, wait);
+}
+function syncUrl() {
+  clearTimeout(urlTimer);
+  const u = new URL(location.href), p = u.searchParams;
+  const set = (k, v) => (v ? p.set(k, v) : p.delete(k));
+  set('q', state.q);
+  set('type', state.type);
+  set('up', [...state.filters.upload].join(','));
+  set('lang', langsOn().join(','));
+  set('subs', state.range.subs ? state.range.subs.join('-') : '');
+  set('vg', state.range.views ? state.range.views.join('-') : '');
+  set('sort', state.sortKey !== 'subscribers' || state.sortDir !== -1 ? state.sortKey + (state.sortDir === 1 ? '-asc' : '') : '');
+  set('p', state.uploadWin !== 1 ? String(state.uploadWin) : '');
+  const next = u.pathname + (p.toString() ? '?' + p.toString().replace(/%2C/g, ',') : '') + u.hash;
+  if (next === location.pathname + location.search + location.hash) return;
+  urlAt = Math.max(urlAt, Date.now()) + 350;
+  // the history entry keeps what it remembers about the tab (see setHash)
+  try { history.replaceState(history.state, '', next); } catch (e) {}
+}
+function applyUrl() {
+  const p = new URL(location.href).searchParams;
+  const q = (p.get('q') || '').slice(0, 80).trim(); if (q) { state.q = q; $('#search').value = q; }
+  const t = p.get('type'); if (t === 'shorts' || t === 'regular') state.type = t;
+  for (const v of (p.get('up') || '').split(',')) if (Object.keys(UPLOAD).includes(v)) state.filters.upload.add(v);
+  for (const v of (p.get('lang') || '').toLowerCase().split(',')) if (v.trim() && v.length <= 40) state.filters.lang.add(v.trim());
+  for (const [k, key] of [['subs', 'subs'], ['vg', 'views']]) {
+    const m = /^(\d+)-(\d+)$/.exec(p.get(k) || ''), max = RANGE_STOPS[key].length - 1;
+    if (m && +m[1] < +m[2] && +m[2] <= max && !(+m[1] === 0 && +m[2] === max)) state.range[key] = [+m[1], +m[2]];
+  }
+  const sm = /^(\w+?)(-asc)?$/.exec(p.get('sort') || '');
+  if (sm && SORT_KEYS.includes(sm[1])) { state.sortKey = sm[1]; state.sortDir = sm[2] ? 1 : -1; }
+  const w = Number(p.get('p')); if ([1, 7, 28].includes(w)) state.uploadWin = w;
+  $$('#type-seg button').forEach((b) => b.classList.toggle('on', b.dataset.type === state.type));
+  $$('.win-pick [data-win]').forEach((x) => x.classList.toggle('on', Number(x.dataset.win) === state.uploadWin));
+  if (state.range.subs || state.range.views) syncRangeUI();
+}
+
+/* ═══════════════ SHARE & EXPORT ═══════════════ */
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch (e) {   // older browsers: copy from a text box. It has to be inside an open window, because nothing outside that can be selected
+    const ta = Object.assign(document.createElement('textarea'), { value: text }); ta.style.cssText = 'position:fixed;top:0;opacity:0';
+    ($('dialog[open]') || document.body).append(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (err) {}
+    ta.remove(); return ok;
+  }
+}
+// The list exactly as it's shown (filters + sort), every number in full, ready for Excel / Google Sheets
+function downloadCsv() {
+  const rows = sorted(filtered());
+  if (!rows.length) { toast('There are no creators in this list to download.', 'err'); return; }
+  const day = new Date().toLocaleDateString('en-CA');
+  const cols = [
+    ['Rank', (c) => c._rank], ['Name', (c) => c.name], ['Channel', ytLink], ['Channel ID', (c) => c.channelId],
+    ['Type', (c) => (c.type === 'shorts' ? 'Shorts' : 'Longform')], ['Language', (c) => c.language || 'English'],
+    ['Subscribers', (c) => c.subscribers], ['Total views', (c) => c.totalViews], ['Videos', (c) => c.videoCount],
+    ['Views per new video', (c) => c.medianViews],
+    ['Subs gained 24h', (c) => c.subGrowth1d], ['Subs gained 7d', (c) => c.subGrowth7d], ['Subs gained 28d', (c) => c.subGrowth28d],
+    ['Views gained 24h', (c) => c.viewGrowth1d], ['Views gained 7d', (c) => c.viewGrowth7d], ['Views gained 28d', (c) => c.viewGrowth28d],
+    ['Uploads 24h', (c) => c.uploads1d], ['Uploads 7d', (c) => c.uploads7d], ['Uploads 28d', (c) => c.uploads28d],
+    ['Uploading', (c) => UPLOAD[c.uploading] || ''], ['Last upload', (c) => (c.lastUploadAt ? new Date(c.lastUploadAt).toISOString().slice(0, 10) : '')],
+    ['Added to tracker', (c) => c.addedAt || ''], ['Stats from', (c) => (c.fetchedAt ? new Date(c.fetchedAt).toISOString().slice(0, 10) : '')],
+  ];
+  // quote everything that needs it; a leading = + - @ is prefixed so spreadsheets don't run it as a formula
+  const cell = (v) => { if (v == null) return ''; let x = String(v); if (typeof v === 'string' && /^[=+\-@]/.test(x)) x = "'" + x; return /[",\n\r]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+  const csv = '\uFEFF' + [cols.map(([h]) => h).join(','), ...rows.map((c) => cols.map(([, f]) => cell(f(c))).join(','))].join('\r\n');
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), download: `gtag-youtubers-${day}.csv` });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast(`Downloaded ${rows.length.toLocaleString()} creator${rows.length === 1 ? '' : 's'} as a spreadsheet (CSV)`, 'ok');
+}
+function renderSharePop() {
+  const n = filtered().length, all = state.creators.length, langs = langsOn(), fav = state.favOnly;
+  const bits = [];
+  if (fav) bits.push('favourites');
+  if (state.q) bits.push(`“${esc(state.q)}”`);
+  if (state.type) bits.push(state.type === 'shorts' ? 'Shorts' : 'Longform');
+  if (state.filters.upload.size) bits.push([...state.filters.upload].map((v) => UPLOAD[v]).join('/'));
+  if (langs.length) bits.push(langs.length === 1 ? esc(languages().get(langs[0])?.label || langs[0]) : langs.length + ' languages');
+  if (state.range.subs || state.range.views) bits.push('size/growth');
+  $('#share-pop').innerHTML = `<div class="pop-title">Share &amp; export</div>
+    <div class="share-what">${n === all ? `All <b>${all.toLocaleString()}</b> creators` : `<b>${n.toLocaleString()}</b> of ${all.toLocaleString()} creators`}${bits.length ? ' · ' + bits.join(' · ') : ''}<br>sorted by ${esc(SORT_LABEL[state.sortKey] || state.sortKey)} · ${winLabel()} period${fav ? "<br>Favourites are saved in this browser only, so there's no link to this list." : ''}</div>
+    ${fav ? '' : `<button type="button" class="share-opt" data-share="link"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg><span><b>Copy link to this view</b><small>Opens with the same search, filters, sort and period</small></span></button>`}
+    <button type="button" class="share-opt" data-share="csv"${n ? '' : ' disabled'}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg><span><b>Download as spreadsheet (CSV)</b><small>${n ? `${n.toLocaleString()} row${n === 1 ? '' : 's'}, all numbers in full · opens in Excel / Google Sheets` : 'No creators in this list'}</small></span></button>`;
+}
+
+/* ═══════════════ RENDER: TABLE ═══════════════ */
+// ── Search ──
+// Names in plain letters, so "duc" finds Đức, "cyberstrike" finds cyberstrıke and "twxsted" finds 𝓽𝔀𝔁𝓼𝓽𝓮𝓭
+const PLAIN_LETTERS = { ı: 'i', ø: 'o', đ: 'd', ł: 'l', æ: 'ae', œ: 'oe', ß: 'ss' };
+const plainText = (s) => (/^[\x00-\x7f]*$/.test(s) ? s.toLowerCase()
+  : s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[ıøđłæœß]/g, (x) => PLAIN_LETTERS[x]));
+// What a creator can be found by. Worked out the first time someone searches, and again if the owner changes the name or link.
+function searchText(c) {
+  if (c._find && c._find.n === c.name && c._find.u === c.url) return c._find;
+  const name = c.name || '', handle = handleOf(c).toLowerCase();
+  return (c._find = {
+    n: c.name, u: c.url, name: name.toLowerCase(),
+    from: Math.max(0, name.search(/[^\s\u200b-\u200f\ufeff]/)),   // where the name really starts (some begin with a space or an invisible character)
+    other: [...new Set([plainText(name), handle, plainText(handle)])].join('\n'),
+  });
+}
+// How well a creator fits the search text q (trimmed, lower case). 3 = the name starts with it, 2 = the name has it in it,
+// 1 = only the @handle or the name in plain letters does, 0 = not found.
+let lastQ = '', lastPlainQ = '';
+function searchRank(c, q) {
+  const f = searchText(c), at = f.name.indexOf(q);
+  if (at >= 0) return at <= f.from ? 3 : 2;
+  if (q !== lastQ) { lastQ = q; lastPlainQ = plainText(q) || q; }
+  return f.other.includes(q) || f.other.includes(lastPlainQ) ? 1 : 0;
+}
+
+$('#search').addEventListener('focus', () => whenIdle(() => state.creators.forEach(searchText)));   // so the first letter is as quick as the rest
+
+// The creators that pass the search box, type, upload status, language, favourites and the range sliders.
+function filtered() {
+  const q = state.q.trim().toLowerCase();
+  const { upload } = state.filters, lang = new Set(langsOn());
+  const ranges = Object.entries(state.range).filter(([, r]) => r)
+    .map(([key, r]) => [RANGE_VALUE[key], RANGE_STOPS[key][r[0]], RANGE_STOPS[key][r[1]]]);
+  return state.creators.filter((c) => {
+    if (q && !searchRank(c, q)) return false;
+    if (state.type && c.type !== state.type) return false;
+    if (state.favOnly && !state.favs.has(creatorKey(c))) return false;
+    if (upload.size && !upload.has(c.uploading)) return false;
+    if (lang.size && !lang.has(langKey(c))) return false;
+    for (const [valueOf, lo, hi] of ranges) {
+      const v = valueOf(c);
+      if (v == null || v < lo || v > hi) return false;
+    }
+    return true;
+  });
+}
+// Everyone's place from A to Z, worked out once per list (comparing 2,000 names with each other takes a while,
+// comparing their places doesn't). Names that count as the same share a place.
+const namePlace = perList(() => {
+  const { compare } = new Intl.Collator(), place = new Map();
+  let prev = null, at = 0;
+  for (const x of state.creators.map((c) => ({ c, name: (c.name || '').toLowerCase() })).sort((a, b) => compare(a.name, b.name))) {
+    if (prev != null && compare(prev, x.name)) at++;
+    place.set(x.c, at); prev = x.name;
+  }
+  return place;
+});
+// The number a creator is sorted by for column k; null always sorts last (see sorted).
+function sortValue(c, k) {
+  switch (k) {
+    case 'rank': return c._rank;
+    case 'name': return namePlace().get(c);
+    case 'subGrowth': return subDelta(c);
+    case 'viewGrowth': return viewDelta(c);
+    case 'uploading': return { yes: 0, rare: 1, no: 2 }[c.uploading] ?? 3;
+    case 'recent': return c[`uploads${state.uploadWin}d`];
+    default: return c[k];
+  }
+}
+function sorted(list) {
+  const { sortKey: k, sortDir: dir } = state, known = [], missing = [];
+  for (const c of list) { const v = sortValue(c, k); if (v == null) missing.push(c); else known.push({ c, v }); }
+  // Equal values: the bigger creator first, so ranks never show out of order (going from few subscribers to many, they count down)
+  const rank = (c) => c._rank ?? 1e9, tie = k === 'subscribers' ? -dir : 1;
+  known.sort((a, b) => dir * (a.v - b.v) || tie * (rank(a.c) - rank(b.c)));
+  missing.sort((a, b) => rank(a) - rank(b));   // missing values always sink to the bottom
+  return known.map((x) => x.c).concat(missing);
+}
+
+function recentHtml(c) {
+  const n = c[`uploads${state.uploadWin}d`];
+  if (n == null) return '<span class="recent-n zero">—</span>';
+  const capped = state.uploadWin === 28 && c.uploadsCapped;
+  return `<span class="recent-n${n === 0 ? ' zero' : ''}">${n}${capped ? '+' : ''}</span>`;
+}
+// Phones show one number per row: whatever the list is sorted by.
+function keyHtml(c) {
+  const val = (v, unit, dim) => `<span class="key-val"><span class="big${dim ? ' dim' : ''}">${v}</span>${unit ? `<span class="unit">${unit}</span>` : ''}</span>`;
+  const win = state.uploadWin === 1 ? '24h' : state.uploadWin + 'd';
+  switch (state.sortKey) {
+    case 'totalViews': return val(fmtN(c.totalViews), 'views', c.totalViews == null);
+    case 'videoCount': return val(c.videoCount == null ? '—' : c.videoCount.toLocaleString(), c.videoCount === 1 ? 'video' : 'videos', c.videoCount == null);
+    case 'medianViews': return val(fmtN(c.medianViews), 'per new video', c.medianViews == null);
+    case 'recent': {
+      const n = c[`uploads${state.uploadWin}d`];
+      return val(n == null ? '—' : n + (state.uploadWin === 28 && c.uploadsCapped ? '+' : ''), `upload${n === 1 ? '' : 's'} · ${win}`, !n);
+    }
+    case 'subGrowth': { const d = subDelta(c); return `<span class="key-val"><span class="pill ${growthTier(d, 1)}">${fmtG(d)}</span><span class="unit">subs · ${win}</span></span>`; }
+    case 'viewGrowth': { const d = viewDelta(c); return `<span class="key-val"><span class="pill ${growthTier(d, 100)}">${fmtG(d)}</span><span class="unit">views · ${win}</span></span>`; }
+    case 'uploading': return `<span class="status ${esc(c.uploading)}"><i></i>${UPLOAD[c.uploading] || '—'}</span>`;
+    default: return val(fmtSubs(c.subscribers), '', c.subscribers == null);
+  }
+}
+// Phone layout: the one number per row follows the sort; patched lazily as rows go on the page.
+let keySig = '';
+function updateKeyCells() { keySig = `${state.sortKey}|${state.uploadWin}`; }
+function patchKey(tr) {
+  if (!compact.matches || tr._key === keySig) return;
+  const c = creatorById.get(Number(tr.dataset.id)); if (!c) return;
+  tr.cells[2].innerHTML = keyHtml(c);
+  tr._key = keySig;
+}
+const isGone = (c) => (c.goneChecks || 0) >= 2;
+const goneDate = (c) => (c.goneSince ? new Date(c.goneSince + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '');
+const isFav = (c) => state.favs.has(creatorKey(c));
+const favBtn = (c) => `<button type="button" class="fav${isFav(c) ? ' on' : ''}" data-act="fav" title="${isFav(c) ? 'Remove from favourites' : 'Add to favourites'}" aria-label="Favourite ${esc(c.name)}" aria-pressed="${isFav(c)}">${isFav(c) ? '★' : '☆'}</button>`;
+// Favourites are saved in this browser. The saved ones are read again before every change, because another tab may have
+// added some since this page was opened (unless saving doesn't work here: then this page's own are all there is).
+let favsSaved = true;
+const savedFavs = () => { try { return new Set(JSON.parse(localStorage.getItem('gtag-favs') || '[]')); } catch (e) { return new Set(state.favs); } };
+function toggleFav(c) {
+  const k = creatorKey(c), next = favsSaved ? savedFavs() : new Set(state.favs);
+  if (state.favs.has(k)) next.delete(k); else next.add(k);
+  try { localStorage.setItem('gtag-favs', JSON.stringify([...next])); favsSaved = true; } catch (e) { favsSaved = false; }
+  setFavs(next);
+}
+// Use these favourites from now on, and change the stars of the creators for whom that makes a difference
+function setFavs(next) {
+  const was = state.favs; state.favs = next;
+  for (const c of state.creators) {
+    if (was.has(creatorKey(c)) === isFav(c)) continue;
+    swapButton(rowEls.get(c.id)?.querySelector('.fav'), favBtn(c));
+    if (cr.c === c && $('#dlg-creator').open) swapButton($('#cr-fav'), crFavBtn(c));
+  }
+  updateFavBtn();
+  if (state.favOnly) render();
+}
+addEventListener('storage', (e) => { if (e.key === 'gtag-favs') setFavs(savedFavs()); });   // changed in another tab
+// Replace a button with its new version; if it was picked with the keyboard, the new one is too
+function swapButton(b, html) {
+  if (!b) return;
+  const had = document.activeElement === b, tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  const next = tpl.content.firstElementChild;
+  b.replaceWith(next);
+  if (had) next.focus({ preventScroll: true });
+}
+// The number on the Favourites tab: the ones that are (still) on the list
+function updateFavBtn() {
+  const n = state.creators.length ? state.creators.filter(isFav).length : state.favs.size;
+  $('#fav-n').textContent = n ? n : '';
+}
+const crFavBtn = (c) => `<button class="btn${isFav(c) ? ' fav-on' : ''}" type="button" data-cr="fav" id="cr-fav">${isFav(c) ? '★ Favourite' : '☆ <span class="m-hide">Add to favourites</span><span class="m-show">Favourite</span>'}</button>`;
+function rowHtml(c) {
+  const sd = subDelta(c), vd = viewDelta(c);
+  // Only label the period when it differs from the one in the column header
+  const pill = growthCellHtml;
+  const r = c._rank;
+  const tags = [
+    `<span class="tag ${c.type === 'shorts' ? 'shorts' : 'regular'}">${c.type === 'shorts' ? 'Shorts' : 'Longform'}</span>`,
+    langKey(c) !== 'english' && langKey(c) !== 'curator' ? `<span class="tag lang" title="${esc(c.language)}">${esc(langCode(c))}</span>` : '',
+    (c.name || '').toLowerCase() === 'xtrapnation' ? '<span class="tag curator">Creator</span>' : '',
+    isGone(c) ? `<span class="tag gone" title="YouTube hasn't found this channel since ${goneDate(c)} (deleted, terminated or hidden). Stats are from before that.">Unavailable</span>` : '',
+  ].join('');
+  return `<tr data-id="${c.id}"${isGone(c) ? ' class="is-gone"' : ''}>
+    <td class="c-rank">${rankCellHtml(c)}</td>
+    <td class="c-name"><a class="ch" href="#c=${esc(creatorKey(c))}" data-creator="${esc(creatorKey(c))}" title="Graphs &amp; details for ${esc(c.name)}">${avatarHtml(c)}
+      <span class="ch-text"><span class="ch-name">${esc(c.name)}</span><span class="tags">${tags}</span></span></a><a class="yt-link" href="${esc(ytLink(c))}" target="_blank" rel="noopener" title="Open on YouTube" aria-label="Open ${esc(c.name)} on YouTube"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2 31 31 0 0 0 .5 12a31 31 0 0 0 .5 4.8 3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1 31 31 0 0 0 .5-4.8 31 31 0 0 0-.5-4.8ZM9.7 15.1V8.9l5.8 3.1-5.8 3.1Z"/></svg></a>${favBtn(c)}</td>
+    <td class="c-key">${keyHtml(c)}</td>
+    <td class="c-sub" data-label="Subscribers"><span class="big${c.subscribers == null ? ' dim' : ''}">${fmtSubs(c.subscribers)}</span></td>
+    <td class="c-views" data-label="Views"><span class="tnum${c.totalViews == null ? ' dim' : ''}">${fmtN(c.totalViews)}</span></td>
+    <td class="c-vpv" data-label="Views per new video"><span class="tnum${c.medianViews == null ? ' dim' : ''}">${fmtN(c.medianViews)}</span></td>
+    <td class="c-uploads" data-label="Total uploads"><span class="tnum${c.videoCount == null ? ' dim' : ''}">${c.videoCount == null ? '—' : c.videoCount.toLocaleString()}</span></td>
+    <td class="c-recent" data-label="Uploads ${state.uploadWin === 1 ? '24h' : state.uploadWin + 'd'}">${recentHtml(c)}</td>
+    <td class="c-g1" data-label="Sub growth">${pill(sd, 'subs', 1)}</td>
+    <td class="c-g2" data-label="View growth">${pill(vd, 'views', 100)}</td>
+    <td class="c-upl" data-label="Uploading"><span class="status ${esc(c.uploading)}"><i></i>${UPLOAD[c.uploading] || '—'}</span></td>
+    <td class="c-open"><button type="button" data-act="details">Graphs &amp; details</button><a href="${esc(ytLink(c))}" target="_blank" rel="noopener">Open on YouTube ↗</a></td>
+    <td class="c-admin admin-only">
+      <button class="row-btn" data-act="fetch" title="Fetch this channel's stats now"><svg width="14" height="14"><use href="#i-refresh"/></svg></button>
+      <button class="row-btn" data-act="edit" title="Edit"><svg width="14" height="14"><use href="#i-edit"/></svg></button>
+    </td>
+  </tr>`;
+}
+
+// ── Rows ──
+// Only the rows near the screen are on the page: a few at first, more as you scroll down. A row is made the first
+// time it's needed and then kept. Sorting and filtering only reorder rows, so nothing is parsed twice and pictures
+// aren't loaded again.
+let dataVersion = 0, rowsVersion = -1;
+let currentRows = [], shownCount = 0;   // the creators in the list as it's filtered and sorted now, and how many of them have their row on the page
+let shownView = null;                   // the search, filters and sort those rows are for
+let rowH = 64;                          // how tall a row is, measured each time the list is drawn
+let rowSig = '';                        // the period, sort and search a row must be up to date with before it's shown
+const compact = matchMedia('(max-width: 860px)'); // phone layout: collapsible rows
+const rowEls = new Map(), creatorById = new Map();
+function buildRows() {
+  rowEls.clear(); creatorById.clear();
+  for (const c of state.creators) creatorById.set(c.id, c);
+  rowsVersion = dataVersion;
+}
+// The rows of these creators, making the ones that don't exist yet. `old` = the rows on the page from before a newer
+// list came in: the ones that would look exactly the same are used again.
+function rowsFor(list, old = null) {
+  const make = [];
+  for (const c of list) {
+    if (rowEls.has(c.id)) continue;
+    const html = rowHtml(c), was = old?.get(c.id);
+    if (was && was._html === html && !$('.spin', was)) rowEls.set(c.id, was); else make.push([c.id, html]);
+  }
+  if (make.length) {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = make.map((x) => x[1]).join('');
+    const key = `${state.sortKey}|${state.uploadWin}`;
+    [...tpl.content.children].forEach((tr, i) => { tr._html = make[i][1]; tr._win = state.uploadWin; tr._key = key; rowEls.set(make[i][0], tr); });
+  }
+  return list.map((c) => rowEls.get(c.id)).filter(Boolean);
+}
+// Where the rows start and end on the screen, and how tall one is. All of it is read in one go, because reading after
+// a change makes the browser lay out the page again.
+function measureRows() {
+  const body = $('#tbody'), n = body.rows.length, all = body.getBoundingClientRect(), end = $('#more-rows').getBoundingClientRect();
+  if (n && all.height) rowH = all.height / n;
+  return { on: end.width > 0, top: n ? all.top : end.top, end: end.top };   // on: false while another tab is showing
+}
+// Add rows until there are about 1.5 screens of them below the visible area. Runs while scrolling (see app.js).
+function fillRows() {
+  if (shownCount >= currentRows.length) return;
+  const at = measureRows(), short = innerHeight * 2.5 - at.end;
+  if (!at.on || short <= 0) return;   // while another tab is showing nothing has a size; this runs again when the list is back
+  const next = rowsFor(currentRows.slice(shownCount, shownCount + Math.max(20, Math.ceil(short / rowH))));
+  next.forEach(patchRow);
+  $('#tbody').append(...next);
+  shownCount += next.length;
+}
+// Put these rows on the page in one go, so the table is never empty in between and the page stays where it's scrolled to
+function putRows(rows) {
+  const body = $('#tbody'), now = body.rows;
+  if (now.length === rows.length && rows.every((tr, i) => now[i] === tr)) return;
+  const el = document.activeElement, was = el?.closest('#tbody tr');
+  if (was) el.blur();                                      // (or the browser scrolls to wherever the focused row goes)
+  body.replaceChildren(...rows);
+  if (!was) return;
+  // someone was on a link or button in the list with the keyboard: put them back on it
+  const tr = rows.find((x) => x.dataset.id === was.dataset.id);
+  if (tr) $$('a, button', tr)[$$('a, button', was).indexOf(el)]?.focus({ preventScroll: true });
+}
+// After a newer list came in: new rows take over from the old ones what the visitor had open (phones), and the
+// picture that's already loaded, so nothing blinks
+function takeOver(rows, old) {
+  for (const tr of rows) {
+    const was = old.get(Number(tr.dataset.id)); if (!was || was === tr) continue;
+    if (was.classList.contains('open')) tr.classList.add('open');
+    const a = $('img.av', was), b = $('img.av', tr);
+    if (a && b && a.src === b.src && a.complete && a.naturalWidth) { a.alt = b.alt; b.replaceWith(a); }
+  }
+}
+// The rest of the work, right after the first rows are drawn: bring rows further away up to date (a few at a time, so
+// the page never hangs), then add the ones just below the screen
+let settling = 0;
+function settleSoon() {
+  cancelAnimationFrame(settling);
+  settling = requestAnimationFrame(() => setTimeout(settleRows));
+}
+function settleRows() {
+  const t = performance.now(), rows = $('#tbody').rows;
+  // what's on the screen now goes first, all in one go
+  const from = Math.max(0, Math.floor(-measureRows().top / rowH) - 4);
+  [...rows].slice(from, from + Math.ceil(innerHeight / rowH) + 8).forEach(patchRow);
+  for (const tr of rows) if (patchRow(tr) && performance.now() - t > 8) { settleSoon(); return; }
+  fillRows();
+}
+function growthCellHtml(d, kind, scale) {
+  return (d == null
+    ? `<span class="pill t-none" title="Not enough history for ${winLabel()} yet">—</span>`
+    : `<span class="pill ${growthTier(d, scale)}" title="${kind === 'subs' ? 'Subscribers' : 'Views'} gained in the last ${winLabel()}">${fmtG(d)}</span>`)
+    + `<button class="row-btn x g-null admin-only" data-act="null-${kind}" title="Reset this growth: ignore everything before today (removes one-off jumps for good)">✕</button>`;
+}
+// Rows remember which period, sort and search they were last made for. A row is only brought up to date when it's
+// about to be on the page, so switching 24h/7d/28d touches a few dozen rows, not all of them.
+function patchRow(tr) {
+  if (tr._sig === rowSig) return false;
+  tr._sig = rowSig;
+  patchPeriod(tr); patchKey(tr); patchHandle(tr);
+  return true;
+}
+// Found by their @handle, or by a plain spelling of a fancy name: show the handle, so it's clear why they're in the list
+function patchHandle(tr) {
+  const q = state.q.trim().toLowerCase();
+  if (!q && !tr._handle) return;
+  const c = creatorById.get(Number(tr.dataset.id)); if (!c) return;
+  const h = q && searchRank(c, q) === 1 ? handleOf(c) : '';
+  if (h === (tr._handle || '')) return;
+  $('.tag.handle', tr)?.remove();
+  if (h) $('.tags', tr).insertAdjacentHTML('afterbegin', `<span class="tag handle">${esc(h)}</span>`);
+  tr._handle = h;
+}
+function patchPeriod(tr) {
+  if (tr._win === state.uploadWin) return;
+  const c = creatorById.get(Number(tr.dataset.id)); if (!c) return;
+  const cell = (k) => tr.querySelector('.' + k);
+  cell('c-rank').innerHTML = rankCellHtml(c);
+  const rc = cell('c-recent'); rc.innerHTML = recentHtml(c); rc.dataset.label = `Uploads ${state.uploadWin === 1 ? '24h' : state.uploadWin + 'd'}`;
+  cell('c-g1').innerHTML = growthCellHtml(subDelta(c), 'subs', 1);
+  cell('c-g2').innerHTML = growthCellHtml(viewDelta(c), 'views', 100);
+  tr._win = state.uploadWin;
+}
+
+/* ═══════════════ COLUMNS (show/hide, saved in this browser) ═══════════════ */
+const COLS = [
+  ['views', 'Views'], ['vpv', 'Per video'], ['uploads', 'Uploads'], ['recent', 'Recent uploads'],
+  ['g1', 'Sub growth'], ['g2', 'View growth'], ['upl', 'Uploading'],
+];
+const hiddenCols = new Set((() => { try { return JSON.parse(localStorage.getItem('gtag-hidecols') || '[]'); } catch (e) { return []; } })());
+// Columns turned on by hand that would otherwise hide themselves (Per video, while there's no data for it)
+const shownCols = new Set((() => { try { return JSON.parse(localStorage.getItem('gtag-showcols') || '[]'); } catch (e) { return []; } })());
+// Per video comes from the nightly job (typical views of the last 10 uploads); until a run fills it in, every
+// row would show "—", so the column hides itself. It can still be switched on in Columns.
+const noData = (k) => k === 'vpv' && state.creators.length > 0 && !state.creators.some((c) => c.medianViews != null);
+const colHidden = (k) => hiddenCols.has(k) || (noData(k) && !shownCols.has(k));
+function applyCols() {
+  for (const [k] of COLS) document.body.classList.toggle('hide-' + k, colHidden(k));
+}
+function renderColsPop() {
+  // a column the user wants but the window is too narrow for is marked, so the toggle doesn't look broken
+  const tooNarrow = (k) => !colHidden(k) && getComputedStyle($(`#tbl thead th.c-${k}`)).display === 'none';
+  const note = (k) => (noData(k) ? '<small title="No data for this column yet. It fills in after the nightly update">no data yet</small>' : tooNarrow(k) ? '<small title="Hidden because the window is too narrow">wider window</small>' : '');
+  $('#cols-pop').innerHTML = '<div class="pop-title">Columns</div>'
+    + COLS.map(([k, label]) => `<label class="col-opt"><input type="checkbox" data-col="${k}"${colHidden(k) ? '' : ' checked'}>${label}${note(k)}</label>`).join('')
+    + `<div class="cols-foot"><span>Saved in this browser</span><button type="button" data-cols="all">Show all</button></div>`;
+}
+function setCol(k, on) {
+  if (on) { hiddenCols.delete(k); shownCols.add(k); } else { hiddenCols.add(k); shownCols.delete(k); }
+  try { localStorage.setItem('gtag-hidecols', JSON.stringify([...hiddenCols])); localStorage.setItem('gtag-showcols', JSON.stringify([...shownCols])); } catch (e) {}
+  applyCols();
+}
+applyCols();
+
+/* ═══════════════ COMPACT ROWS (saved in this browser) ═══════════════ */
+function applyCompact() {
+  document.body.classList.toggle('compact-rows', state.compactRows);
+  const b = $('#compact-btn'); b.classList.toggle('on', state.compactRows); b.setAttribute('aria-pressed', state.compactRows);
+}
+function toggleCompact() {
+  state.compactRows = !state.compactRows;
+  try { localStorage.setItem('gtag-compact', state.compactRows ? '1' : '0'); } catch (e) {}
+  applyCompact();
+  fillRows();  // shorter rows: more of them fit on screen
+}
+applyCompact();
+
+// The box under the table: no matches, no favourites yet, or the list couldn't load at all.
+function emptyText() {
+  const failed = state.source === 'none', fav = state.favOnly && (!state.favs.size || !filtersActive());
+  $('#empty-h').textContent = failed ? "Couldn't load the creator list" : fav ? 'No favourites yet' : state.favOnly ? 'None of your favourites match' : 'No creators match';
+  $('#empty-p').textContent = failed ? `${loadErrorText(state.loadError)} Check your connection, then try again.`
+    : fav ? 'Open a creator and press ☆ to add them here. Favourites are saved in this browser.' : 'Try a different search or clear the filters.';
+  $('#retry-load').hidden = !failed;
+  $('#empty [data-clear]').hidden = failed || fav;
+  $('#empty .empty-suggest').hidden = failed || state.favOnly;
+}
+// Show the list as it's searched, filtered and sorted now
+function render() {
+  syncActiveCard();
+  $('#clear-btn').classList.toggle('show', filtersActive());
+  // Still loading, or nothing could be loaded: leave the placeholder rows (or the nightly top 100) in place. Search,
+  // filters and sort are already saved in state and get applied as soon as the data arrives.
+  if (!state.source || (state.source === 'none' && !state.creators.length)) {
+    if (state.source) {
+      // The top 100 that's in the page can't be searched, sorted or shown for another period: then the message replaces it
+      if (filtersActive() || state.favOnly || state.sortKey !== 'subscribers' || state.sortDir !== -1 || winKey() !== 1) $('#tbody').textContent = '';
+      const rows = $$('#tbody .ch-name').length;
+      if (!rows) emptyText();
+      $('#empty').classList.toggle('show', !rows);
+      $('#count').textContent = rows ? `Top ${rows}` : '';
+      markControls(); showNoList();
+    }
+    syncUrlSoon(); return;
+  }
+  let old = null;
+  if (rowsVersion !== dataVersion) {   // a newer list came in
+    old = new Map([...$('#tbody').rows].map((tr) => [Number(tr.dataset.id), tr]));
+    buildRows(); applyCols(); updateFavBtn();
+    $('#tbody').classList.remove('early');
+  }
+  if (compact.matches) updateKeyCells();
+  currentRows = sorted(filtered());
+  showRows(old);
+
+  const n = currentRows.length, total = state.creators.length;
+  $('#empty').classList.toggle('show', !n);
+  if (!n) emptyText();
+  setHtml($('#count'), !total ? '' : n === total ? `<b>${total.toLocaleString()}</b> creators` : `<b>${n.toLocaleString()}</b> of ${total.toLocaleString()}`);
+  $('.rng-count').textContent = total ? `${n.toLocaleString()} creator${n === 1 ? ' matches' : 's match'}` : '';
+  syncUrlSoon();
+  markControls();
+}
+// Put the first rows of the list on the page: the ones on the screen now, the rest a moment later (settleRows), so typing
+// and sorting feel instant. A new search, filter or sort starts at its first row. With newer stats or another period
+// it's still the same list, so the visitor keeps the place they scrolled to and the rows they had.
+function showRows(old) {
+  const view = JSON.stringify([state.q, state.type, [...state.filters.upload], langsOn(), state.range, state.sortKey, state.sortDir, state.favOnly]);
+  const same = shownView === null || view === shownView;
+  shownView = view;
+  rowSig = [state.uploadWin, compact.matches && state.sortKey, state.q].join('|');
+  const at = measureRows();
+  let top = at.top;
+  if (!same && at.on) {
+    const bar = Math.max($('#hdr').getBoundingClientRect().bottom, $('#tbl th').getBoundingClientRect().bottom);   // what's pinned above the rows
+    if (top < bar - 1) { scrollBy(0, top - bar); top = bar; }
+  }
+  const last = Math.max(10, Math.ceil((innerHeight - top) / rowH) + 4);   // the last row that's on the screen, and a few to spare
+  const rows = rowsFor(currentRows.slice(0, same && at.on ? Math.max(last, shownCount) : last), old);
+  rows.slice(Math.max(0, Math.floor(-top / rowH) - 4), last).forEach(patchRow);
+  putRows(rows);
+  if (old) takeOver(rows, old);
+  shownCount = rows.length;
+  settleSoon();
+}
+// Show which sort, type and period are on
+let shownControls = '';
+function markControls() {
+  const now = [state.sortKey, state.sortDir, state.type, state.uploadWin].join('|');
+  if (now === shownControls) return;
+  shownControls = now;
+  $$('#type-seg button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.type === state.type));
+  $$('.win-pick [data-win]').forEach((b) => b.setAttribute('aria-pressed', Number(b.dataset.win) === state.uploadWin));
+  $$('#tbl th[data-sort]').forEach((th) => {
+    const on = th.dataset.sort === state.sortKey;
+    th.classList.toggle('sorted', on);
+    th.setAttribute('aria-sort', on ? (state.sortDir === 1 ? 'ascending' : 'descending') : 'none');
+    $('.arrow', th).textContent = on ? (state.sortDir === 1 ? '↑' : '↓') : '';
+  });
+  const ms = $('#m-sort');
+  if ([...ms.options].some((o) => o.value === state.sortKey)) ms.value = state.sortKey;
+  $('#m-dir').textContent = state.sortDir === 1 ? '↑' : '↓';
+}
+function flashRow(id) {
+  const tr = $(`#tbody tr[data-id="${id}"]`);
+  if (tr) { tr.classList.remove('flash'); void tr.offsetWidth; tr.classList.add('flash'); }
+}

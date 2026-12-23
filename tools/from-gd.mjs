@@ -1,0 +1,167 @@
+// This site is the Geometry Dash tracker's code with another game in it. This script makes it: it copies the code from
+// a checkout of xtrapnation/geometry-dash and changes what's different here. Run it again to bring over improvements
+// made there. It never touches the lists (backups/, data/, v/, c/), the pictures or the readme.
+//
+//   node tools/from-gd.mjs ../gd-tracker-repo
+//
+// Every change has to fit exactly: when the other site's code has moved on and one doesn't, the script stops and says
+// which. At the end it looks for leftovers of the other game.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), FROM = path.resolve(process.argv[2] || path.join(HERE, '../gd-tracker-repo'));
+const VERSION = '1.0';           // the ?v= behind the site's own files: raise it with every change to css/ or js/
+const read = (f) => fs.readFileSync(path.join(FROM, f), 'utf8').replace(/\r\n/g, '\n');
+const mine = (f) => { try { return fs.readFileSync(path.join(HERE, f), 'utf8').replace(/\r\n/g, '\n'); } catch { return ''; } };
+
+// ── What's different ──────────────────────────────────────
+const UPDATES = `const UPDATES = [
+  { version: '1.0', date: '2026-12-24', text: 'The Gorilla Tag YouTuber Tracker is here: subscribers, views, daily growth, rankings, top uploads, compare and milestones. Channels that make Gilla videos are in it too.' },
+];`;
+
+// Is it a Gorilla Tag video? (scripts/discover.mjs) Gilla counts as well: its own game, made by the same people for the same viewers.
+const WORDS = `const STRONG_WORDS = new RegExp([
+  'gor+il+a+s?[\\\\s._-]*t+a+g', 'goril+at+a?g', '\\\\bg[\\\\s._-]?tag\\\\b', 'gtag', '#gt\\\\b', '\\\\bgilla', 'gillavr', '#?another ?axiom', 'shiny ?rocks?\\\\b', 'finger ?painter', 'ghost ?codes?\\\\b',
+  '\\\\bdaisy ?09\\\\b', '\\\\bj3vu\\\\b', '\\\\bpbbv\\\\b', '\\\\becho ?ghost', 'гор+ил+а\\\\s*т[аэ]г', 'ゴリラ\\\\s?タグ', '고릴라\\\\s?태그',
+].join('|'), 'i');
+// Words that only count on a channel that's about the game anyway…
+const GTag = new RegExp([
+  '\\\\bmonk(e|es|ey|eys)\\\\b', '\\\\bgorillas?\\\\b', '\\\\bapes?\\\\b', '\\\\bgt\\\\b', 'ghosts?\\\\b', '\\\\bvr\\\\b', 'quest ?[23]', '\\\\bcomp\\\\b', 'juk(e|es|ing|ed)\\\\b', 'branch', 'wall ?(run|walk|climb)', 'pinch ?climb', 'cosmetics?\\\\b', '\\\\bmod(s|ded|der|ders|ding| menu)?\\\\b',
+  'long ?arms', 'lob+(y|ies)', 'infection', 'lava ?monke', 'monkeyes?', 'fan ?games?', '\\\\bcodes?\\\\b', 'private ?server', '\\\\bhackers?\\\\b', '\\\\btag(ged|ging|ger)?\\\\b', 'forest map', 'city map', 'canyons?', 'basement', '\\\\bcasuals?\\\\b', '\\\\bfans?\\\\b',
+].join('|'), 'i');
+// …and not in a video about one of the other VR games these channels play
+const OTHER_GAMES = /animal ?company|scary ?baboon|orion ?drift|blade ?(and|&|n) ?sorcery|bonelab|boneworks|beat ?saber|i am (a )?(cat|monkey|security)|big ?scary|\\byeeps\\b|vr ?chat|rec ?room|pavlov|contractors|job ?sim|capuchin|\\bpenguin ?paradise|ug ?vr|\\bfortnite\\b|minecraft|roblox|among ?us|geometry ?dash|steal a brainrot/i;
+// "gtag" is also what Google calls its own tag for websites
+const GOOGLES_TAG = /tag ?manager|google ?(analytics|ads|tag)|gtag\\.js/i;`;
+const SEARCHES = `const SEARCHES = [
+  ['gorilla tag', ''], ['gorilla tag vr', ''], ['gorilla tag shorts', ''], ['gtag', ''], ['gorilla tag funny', ''], ['gorilla tag update', ''],
+  ['gorilla tag comp', ''], ['gilla', ''], ['gilla vr', ''], ['gorilla tag español', 'es'], ['gorilla tag português', 'pt'],
+];`;
+
+const COLOURS = [['#29c2ee', '#ff8a3d'], ['#6ad8f7', '#ffb27d'], ['#03202b', '#2b1200'], ['#066c91', '#a83a00'], ['#055a78', '#8a2f00'],
+  ['rgba(41, 194, 238', 'rgba(255, 138, 61'], ['rgba(41,194,238', 'rgba(255,138,61'], ['rgba(9, 145, 192', 'rgba(224, 98, 20']];
+const TEXT = [
+  ['most-subscribed-geometry-dash-youtubers', 'most-subscribed-gorilla-tag-youtubers'], ['youtubers-de-geometry-dash', 'youtubers-de-gorilla-tag'],
+  ['channelranks.com/geometry-dash', 'channelranks.com/gorilla-tag'], ['/geometry-dash/', '/gorilla-tag/'], ['\\/geometry-dash\\/', '\\/gorilla-tag\\/'], ['Geometry Dash', 'Gorilla Tag'],
+  ['gd-tracker-v2-', 'gtag-tracker-'], ['gd-favs', 'gtag-favs'], ['gd-compact', 'gtag-compact'], ['gd-hidecols', 'gtag-hidecols'], ['gd-showcols', 'gtag-showcols'], ['gd-sugg', 'gtag-sugg'],
+  ['`gd-youtubers-', '`gtag-youtubers-'], ['`gd-tracker-$', '`gtag-tracker-$'], [/\bGD\b/g, 'GTag'],
+];   // (the theme, the owner's sign-in and the visitor's number are the same on all of channelranks.com: gd-theme, gd-owner, gd-vid, gd-notrack, …)
+// file → [[find, replace, how many times (1 when left out)], …], done before the changes above
+const FILES = {
+  'index.html': [
+    ['for 2,000+ Geometry Dash YouTubers', 'for 1,000+ Geometry Dash YouTubers', 3],
+    ['"alternateName":"GD YouTuber Tracker"', '"alternateName":["GTag YouTuber Tracker","GT YouTuber Tracker"]'],
+    ['placeholder="e.g. RobTopGames"', 'placeholder="e.g. Gorilla Tag VR"'], ['placeholder="https://www.youtube.com/@RobTopGames"', 'placeholder="https://www.youtube.com/@_GorillaTagVR"'],
+    ['<a href="/gorilla-tag/">Gorilla Tag tracker</a>', '<a href="{other-path}">{other-name} tracker</a>'],
+    ['that mostly make Geometry Dash videos.', 'that mostly make Gorilla Tag videos (Gilla counts too).'], [/\?v=1\.\d+(\.\d+)?/g, `?v=${VERSION}`, 0], [/\?v=2"/g, `?v=${VERSION}"`, 0],
+  ],
+  '404.html': [],
+  'css/site.css': [], 'css/admin.css': [],
+  'js/core.js': [
+    ["doc: 'tracker/data',        ", "doc: 'games/gorilla-tag',   "], [/historyStart: '[\d-]+',/, () => `historyStart: '${/historyStart: '([\d-]+)'/.exec(mine('js/core.js'))?.[1] || '2026-12-24'}',`],
+    [/const UPDATES = \[\n[\s\S]*?\n\];/, () => UPDATES],
+  ],
+  'js/public.js': [['${FS_ROOT}/suggestions?', '${FS_URL}/suggestions?']],
+  'js/admin.js': [['`${FS_ROOT}/suggestions?pageSize=300`', '`${FS_URL}/suggestions?pageSize=300`'],
+    ["'Gorilla Tag' : 'Geometry Dash'}: ${VIS_LAND", "'Gorilla Tag' : '{other-name}'}: ${VIS_LAND"], ["[['/gorilla-tag/', 'Gorilla Tag']]", "[['{other-path}', '{other-name}']]"]],
+  'js/creator.js': [["['var(--accent)', 'var(--gold)', 'var(--rose)', 'var(--green)']", "['var(--accent)', 'var(--t-big)', 'var(--t-mega)', 'var(--green)']"]],
+  'js/visits.js': [
+    // one visitor count for all of channelranks.com; the first page says which game it was
+    ['const x = { r: visitSource(), l: land,', "const x = { r: visitSource(), l: `gt ${land}`,"], ["|| 'creators');\n    let z", "|| 'creators');     // (at most 16 characters with the \"gt \" in front)\n    let z"],
+  ],
+  'js/data.js': [      // the very first day, which the other tracker doesn't have any more
+    ['It needs ${w} days of daily snapshots.', "It needs ${w === 1 ? 'two nights' : `${w} days`} of daily snapshots."],
+    ["${overdue ? '' : `<span class=\"pn-meter\">", "${overdue || w === 1 ? '' : `<span class=\"pn-meter\">"],
+    ['    <button class="btn sm" type="button" data-win-switch="1">Show 24h</button>`;', '    ${w === 1 ? \'\' : \'<button class="btn sm" type="button" data-win-switch="1">Show 24h</button>\'}`;'],
+  ],
+  'js/app.js': [], 'js/charts.js': [], 'js/list.js': [], 'js/milestones-page.js': [], 'js/milestones.js': [], 'js/overview.js': [], 'js/pack.js': [],
+  'scripts/creator-page.mjs': [], 'scripts/site-data.mjs': [], 'scripts/indexnow.mjs': [],
+  'scripts/list-pages.mjs': [
+    ['Another game: <a href="/gorilla-tag/most-subscribed-gorilla-tag-youtubers/">most subscribed Gorilla Tag YouTubers</a>', 'Another game: <a href="{other-path}{other-list}/">most subscribed {other-name} YouTubers</a>'],
+    ['Otro juego: <a href="/gorilla-tag/es/youtubers-de-gorilla-tag/">youtubers de Gorilla Tag</a>', 'Otro juego: <a href="{other-path}{other-es}/">youtubers de {other-name}</a>'],
+    ["const DEVELOPER = 'UCz_yk8mDSAnxJq0ar66L4sw';    // RobTopGames, who makes the game", "const DEVELOPER = 'UCyOG9f8likyOBaPg7RmeUIw';    // the game's own channel"], ["page: 'most subscribed'", "page: 'top list'"],
+  ],
+  'scripts/update-stats.mjs': [["process.env.FS_DOC || 'tracker/data'", "process.env.FS_DOC || 'games/gorilla-tag'"], ['Firestore tracker/data      the', 'Firestore games/gorilla-tag the'], ['(default tracker/data)', '(default games/gorilla-tag)']],
+  'scripts/discover.mjs': [
+    [/const GD = new RegExp\(\[\n[\s\S]*?\]\.join\('\|'\), 'i'\);\nconst GD_STRONG = new RegExp\(\[\n[\s\S]*?\]\.join\('\|'\), 'i'\);/, () => WORDS],
+    ['// ── Is it a GD channel? (same rules as the December 2026 import) ──', '// ── Is it a GD channel? (scripts/import.mjs goes by the same rules) ──'], ['the big December 2026 import was', 'the first import was (scripts/import.mjs)'],
+    ["    title: v.snippet?.title || '', at:", "    about: (v.snippet?.description || '').slice(0, 600), title: v.snippet?.title || '', at:"],
+    [/const nameGD = .*;/, () => "const nameGD = /gorilla|g[\\s_-]?tag|gilla|monke|\\bgt\\b|gt$/i.test(ch.title) || /gorilla|gtag|gilla|monke|gt$/i.test(ch.handle || '') || /gorilla\\s*tag|\\bg\\s?tag\\b|\\bgilla\\b/i.test(ch.description || '');"],
+    ['GD_STRONG.test(v.text)).length', 'STRONG_WORDS.test(v.text)).length'],
+    ['v.gd = GD_STRONG.test(v.text) || (weakOk && GD.test(v.text));', 'v.gd = !GOOGLES_TAG.test(v.text) && (STRONG_WORDS.test(v.text) || (!OTHER_GAMES.test(v.text) && (STRONG_WORDS.test(v.about) || (weakOk && GD.test(v.text)))));'],
+    [/const SEARCHES = \[\n[\s\S]*?\n\];/, () => SEARCHES],
+    ['videos: vids.length, gdViews,', 'videos: vids.length, last: vids[0]?.at || 0, gdViews,'],
+    ['`${ROOT}/tracker/data`', '`${ROOT}/games/gorilla-tag`'], ['stored in tracker/data', 'stored in games/gorilla-tag'], ['`${ROOT}/suggestions?pageSize=300`', '`${ROOT}/games/gorilla-tag/suggestions?pageSize=300`'], ['(Firestore collection `suggestions`)', '(Firestore collection `games/gorilla-tag/suggestions`)'],
+    ['async function checkChannel(ch, now) {', 'export async function checkChannel(ch, now, pages = 1) {'], ['// One channel: last 50 uploads (titles,', '// One channel: last 50 uploads, or more with more pages (titles,'],
+    [/  const list = await yt\(`playlistItems[\s\S]*?const vids = \(det\.items \|\| \[\]\)\.map\(/, () => `  const items = [];
+  for (let page = 1, token = ''; page <= pages && token != null; page++) {
+    const list = await yt(\`playlistItems?part=contentDetails&maxResults=50&playlistId=UU\${ch.id.slice(2)}\${token && '&pageToken=' + token}\`);
+    const ids = (list.items || []).map((it) => it.contentDetails?.videoId).filter(Boolean);
+    if (ids.length) items.push(...((await yt(\`videos?part=snippet,statistics,contentDetails&id=\${ids.join(',')}&maxResults=50\`)).items || []));
+    token = list.nextPageToken ?? null;
+  }
+  if (!items.length) return { videos: 0 };
+  const vids = items.map(`], ['const looksGD = ', 'export const looksGD = '], ['async function getAccessToken(', 'export async function getAccessToken('], ['async function yt(', 'export async function yt('], ['const packAvatar = ', 'export const packAvatar = '],
+    ['(CLEAR ? clearHandled() : main())', "if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) (CLEAR ? clearHandled() : main())"], ["import path from 'node:path';", "import path from 'node:path';\nimport { pathToFileURL } from 'node:url';"],
+  ],
+  '.github/workflows/update-stats.yml': [
+    ["- cron: '5 7 * * *'\n    - cron: '5 8 * * *'\n    - cron: '5 11 * * *'", "- cron: '35 7 * * *'\n    - cron: '35 8 * * *'\n    - cron: '35 11 * * *'"],
+    ['    # GitHub\'s clock is UTC', '    # Half an hour after the first tracker on channelranks.com, which uses the same YouTube key.\n    # GitHub\'s clock is UTC'], ['(07:05 UTC = midnight PDT in summer, 08:05 UTC = midnight PST in winter)', '(07:35 UTC = after midnight PDT in summer, 08:35 UTC = after midnight PST in winter)'], ['(07:05 UTC in winter)', '(07:35 UTC in winter)'],
+    ["        type: boolean\n        default: false\n\npermissions", "        type: boolean\n        default: false\n      import:\n        description: 'First time only: make the list from backups/import-seed.json'\n        type: boolean\n        default: false\n\npermissions"],
+    ['the backup file (and store milestone card images)\n  issues: write              # milestone notifications are opened as issues', 'the backup file'],
+    ['|| hour === "23";', '|| hour === "23" || !last;   // (no list yet: see "import")'],
+    ['      - name: Fetch stats and save to Firestore\n', `      - name: Make the first list
+        if: github.event.inputs.import == 'true'
+        run: node scripts/import.mjs
+        env:
+          FIREBASE_SERVICE_ACCOUNT: \${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          YT_API_KEY: \${{ secrets.YT_API_KEY }}
+
+      - name: Fetch stats and save to Firestore
+`],
+    ['          MILESTONE_OBSERVATIONS_PATH: ${{ runner.temp }}/milestone-observations.json\n          BACKUP_PATH', '          BACKUP_PATH'],
+    [/      - name: Queue subscriber milestones\n[\s\S]*?(?=      - name: Look for new channels)/, ''], [/      - name: Count visitors \(private[\s\S]*?(?=      - name: Commit backup)/, ''], [/\n      - name: Install milestone card dependencies\n[\s\S]*$/, ''],
+    ['backups/drift.json bot/milestones-state.json index.html', 'backups/drift.json backups/import-report.json js/core.js index.html'],
+  ],
+  'site.webmanifest': [['"GD Tracker"', '"GTag Tracker"']],
+  'dabe202c539e21816916a0ae0517c850.txt': [],
+};
+// {other-name} and {other-path} in the changes above: the other game itself, put in at the very end, after the check for leftovers
+const OTHER = [['{other-name}', 'Geometry Dash'], ['{other-path}', '/geometry-dash/'], ['{other-list}', 'most-subscribed-geometry-dash-youtubers'], ['{other-es}', 'es/youtubers-de-geometry-dash']];
+// allowed to mention the other game: where a visitor came from, and the list of other games
+const LEFTOVER = /[Gg]eometry|\bGD\b|[Rr]ob[Tt]op|\bgd-(?!theme|vid|owner|excl|notrack|visit|vbasic|yt-tracker|tracker-ytkey)/, FINE = /gdbrowser|OTHER_GAMES/;
+
+// ── Do it ─────────────────────────────────────────────────
+const inner = (html, id) => {          // [from, to] of what's inside the element with this id
+  const open = new RegExp(`<([a-z][a-z0-9]*)\\b[^>]*\\sid="${id}"[^>]*>`).exec(html); if (!open) return null;
+  const tags = new RegExp(`<(/?)${open[1]}\\b[^>]*>`, 'g'), from = tags.lastIndex = open.index + open[0].length;
+  for (let d = 1, t = tags.exec(html); t; t = tags.exec(html)) { d += t[1] ? -1 : 1; if (!d) return [from, t.index]; } return null;
+};
+const NIGHTLY = ['upd-text', 'brand-count', 'k-count', 'k-count-sub', 'k-subs', 'k-subs-sub', 'k-views', 'k-views-sub', 'k-active', 'k-active-sub', 'count', 'k-meter', 'movers-list'];
+function carryOver(html) {             // the numbers and rows in the page are the nightly update's: keep the ones that are here
+  const old = mine('index.html');
+  for (const id of NIGHTLY) { const a = inner(html, id), b = old && inner(old, id); if (!a) throw new Error(`index.html: no #${id}`); html = html.slice(0, a[0]) + (b ? old.slice(...b) : '') + html.slice(a[1]); }
+  const cut = (s) => { const a = s.indexOf('<!-- TOP100:START'); return a < 0 ? null : [s.indexOf('-->', a) + 3, s.indexOf('<!-- TOP100:END -->')]; };
+  const a = cut(html), b = cut(old); html = html.slice(0, a[0]) + (b ? old.slice(...b) : '\n          ') + html.slice(a[1]);
+  return html.replace(/(<input id="search"[^>]* placeholder=")[^"]*"/, `$1${/<input id="search"[^>]* placeholder="([^"]*)"/.exec(old)?.[1] || 'Search creators…'}"`);
+}
+const count = (s, f) => (typeof f === 'string' ? s.split(f).length - 1 : (s.match(new RegExp(f.source, f.flags.includes('g') ? f.flags : f.flags + 'g')) || []).length);
+let bad = 0; const complain = (t) => { bad++; console.log('PROBLEM', t); }, out = new Map();
+for (const [file, changes] of Object.entries(FILES)) {
+  let s = read(file);
+  if (file === 'index.html') s = carryOver(s);
+  for (const [find, to, times = 1] of changes) {
+    const n = count(s, find); if (times ? n !== times : !n) complain(`${file}: "${String(find).slice(0, 70)}" is there ${n} times instead of ${times || 'at least once'}`);
+    s = typeof find === 'string' ? s.split(find).join(to) : s.replace(find, to);
+  }
+  for (const [find, to] of [...TEXT, ...COLOURS]) s = typeof find === 'string' ? s.split(find).join(to) : s.replace(find, to);
+  s.split('\n').forEach((line, i) => { if (LEFTOVER.test(line) && !FINE.test(line)) complain(`${file}:${i + 1} still says ${LEFTOVER.exec(line)[0]}: ${line.trim().slice(0, 140)}`); });
+  for (const [find, to] of OTHER) s = s.split(find).join(to);
+  out.set(file, s);
+}
+const known = new Set(Object.keys(FILES)), skipped = ['js/', 'css/', 'scripts/'].flatMap((d) => fs.readdirSync(path.join(FROM, d)).filter((f) => /\.\w+$/.test(f) && !known.has(d + f)).map((f) => d + f)).filter((f) => f !== 'scripts/analytics.mjs')      // (visits are counted over there, for the whole address);
+if (skipped.length) complain('new files over there, not in FILES: ' + skipped.join(', '));
+if (bad) { console.log(`${bad} problems, nothing written`); process.exit(1); }
+for (const [file, s] of out) { fs.mkdirSync(path.dirname(path.join(HERE, file)), { recursive: true }); fs.writeFileSync(path.join(HERE, file), s); }
+console.log(`${out.size} files written`);
