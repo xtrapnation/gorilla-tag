@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), FROM = path.resolve(process.argv[2] || path.join(HERE, '../gd-tracker-repo'));
-const VERSION = '1.0.6';           // the ?v= behind the site's own files: raise it with every change to css/ or js/
+const VERSION = '1.0.7';           // the ?v= behind the site's own files: raise it with every change to css/ or js/
 const read = (f) => fs.readFileSync(path.join(FROM, f), 'utf8').replace(/\r\n/g, '\n');
 const mine = (f) => { try { return fs.readFileSync(path.join(HERE, f), 'utf8').replace(/\r\n/g, '\n'); } catch { return ''; } };
 
@@ -20,7 +20,7 @@ const UPDATES = `const UPDATES = [
   { version: '1.0', date: '2026-12-23', text: 'The Gorilla Tag YouTuber Tracker is here: subscribers, views, daily growth, rankings, top uploads, compare and milestones. Channels that make Gilla videos are in it too.' },
 ];`;
 
-// Is it a Gorilla Tag video? (scripts/discover.mjs) Gilla counts as well: its own game, made by the same people for the same viewers.
+// Is it a Gorilla Tag video? (scripts/discover.mjs) Gilla counts as well: its own game, with much the same YouTubers and viewers.
 const WORDS = `const STRONG_WORDS = new RegExp([
   'gor+il+a+s?[\\\\s._-]*t+a+g', 'goril+at+a?g', '\\\\bg[\\\\s._-]?tag\\\\b', 'gtag', '#gt\\\\b', '\\\\bgilla', 'gillavr', '#?another ?axiom', 'shiny ?rocks?\\\\b', 'finger ?painter', 'ghost ?codes?\\\\b',
   '\\\\bdaisy ?09\\\\b', '\\\\bj3vu\\\\b', '\\\\bpbbv\\\\b', '\\\\becho ?ghost', 'гор+ил+а\\\\s*т[аэ]г', 'ゴリラ\\\\s?タグ', '고릴라\\\\s?태그',
@@ -43,6 +43,7 @@ const COLOURS = [['#29c2ee', '#ff8a3d'], ['#6ad8f7', '#ffb27d'], ['#03202b', '#2
   ['rgba(41, 194, 238', 'rgba(255, 138, 61'], ['rgba(41,194,238', 'rgba(255,138,61'], ['rgba(9, 145, 192', 'rgba(224, 98, 20']];
 const TEXT = [
   ['most-subscribed-geometry-dash-youtubers', 'most-subscribed-gorilla-tag-youtubers'], ['youtubers-de-geometry-dash', 'youtubers-de-gorilla-tag'],
+  ['geometry-dash-youtubers-to-watch', 'gorilla-tag-youtubers-to-watch'], ['youtubery-geometry-dash', 'youtubery-gorilla-tag'],
   ['channelranks.com/geometry-dash', 'channelranks.com/gorilla-tag'], ['/geometry-dash/', '/gorilla-tag/'], ['\\/geometry-dash\\/', '\\/gorilla-tag\\/'], ['Geometry Dash', 'Gorilla Tag'],
   ['gd-tracker-v2-', 'gtag-tracker-'], ['gd-favs', 'gtag-favs'], ['gd-compact', 'gtag-compact'], ['gd-hidecols', 'gtag-hidecols'], ['gd-showcols', 'gtag-showcols'], ['gd-sugg', 'gtag-sugg'],
   ['`gd-youtubers-', '`gtag-youtubers-'], ['`gd-tracker-$', '`gtag-tracker-$'], [/\bGD\b/g, 'GTag'],
@@ -77,9 +78,17 @@ const FILES = {
   ],
   'js/app.js': [], 'js/charts.js': [], 'js/list.js': [], 'js/milestones-page.js': [], 'js/milestones.js': [], 'js/overview.js': [], 'js/pack.js': [],
   'scripts/creator-page.mjs': [], 'scripts/site-data.mjs': [], 'scripts/indexnow.mjs': [],
+  'scripts/lists.mjs': [["GILLA_LIST = '';", "GILLA_LIST = 'gilla-youtubers/';"]],
+  'scripts/more-lists.mjs': [
+    [/const OTHER_GAME = \{.*\};\n/, () => "const OTHER_GAME = { name: '{other-name}', top: '{other-path}{other-list}/', watch: '{other-path}{other-watch}/' };\n"],
+    [/const GAME_WORDS = .*\nconst GAME_WORDS_ARE = .*/, () => "const GAME_WORDS = /gorilla\\s?tag|\\bg\\s?tag\\b|\\bgilla/i;\nconst GAME_WORDS_ARE = 'Gorilla Tag or Gilla';"],
+    ['Everyone below uploaded in the last 30 days.', 'Everyone below uploaded in the last 30 days. Videos about Gilla count too.'],
+    ['посвящено Geometry Dash или если он стал известен благодаря этой игре', 'посвящено Gorilla Tag или Gilla либо если он стал известен благодаря этим играм'],
+  ],
   'scripts/list-pages.mjs': [
     ['Another game: <a href="/gorilla-tag/most-subscribed-gorilla-tag-youtubers/">most subscribed Gorilla Tag YouTubers</a>', 'Another game: <a href="{other-path}{other-list}/">most subscribed {other-name} YouTubers</a>'],
-    ['Otro juego: <a href="/gorilla-tag/es/youtubers-de-gorilla-tag/">youtubers de Gorilla Tag</a>', 'Otro juego: <a href="{other-path}{other-es}/">youtubers de {other-name}</a>'],
+    ['Otro juego: <a href="/gorilla-tag/most-subscribed-gorilla-tag-youtubers/" hreflang="en">youtubers de Gorilla Tag</a> (en inglés).', 'Otro juego: <a href="{other-path}{other-es}/">youtubers de {other-name}</a>.'],
+    ['when Geometry Dash is most of what it uploads', 'when Gorilla Tag or Gilla is most of what it uploads'], ['lo que sube es de Geometry Dash,', 'lo que sube es de Gorilla Tag o Gilla,'],
     ["const DEVELOPER = 'UCz_yk8mDSAnxJq0ar66L4sw';    // RobTopGames, who makes the game", "const DEVELOPER = 'UCyOG9f8likyOBaPg7RmeUIw';    // the game's own channel"], ["page: 'most subscribed'", "page: 'top list'"],
   ],
   'scripts/update-stats.mjs': [["process.env.FS_DOC || 'tracker/data'", "process.env.FS_DOC || 'games/gorilla-tag'"], ['Firestore tracker/data      the', 'Firestore games/gorilla-tag the'], ['(default tracker/data)', '(default games/gorilla-tag)']],
@@ -129,7 +138,7 @@ const FILES = {
   'dabe202c539e21816916a0ae0517c850.txt': [],
 };
 // {other-name} and {other-path} in the changes above: the other game itself, put in at the very end, after the check for leftovers
-const OTHER = [['{other-name}', 'Geometry Dash'], ['{other-path}', '/geometry-dash/'], ['{other-list}', 'most-subscribed-geometry-dash-youtubers'], ['{other-es}', 'es/youtubers-de-geometry-dash']];
+const OTHER = [['{other-name}', 'Geometry Dash'], ['{other-path}', '/geometry-dash/'], ['{other-list}', 'most-subscribed-geometry-dash-youtubers'], ['{other-es}', 'es/youtubers-de-geometry-dash'], ['{other-watch}', 'geometry-dash-youtubers-to-watch']];
 // allowed to mention the other game: where a visitor came from, and the list of other games
 const LEFTOVER = /[Gg]eometry|\bGD\b|[Rr]ob[Tt]op|\bgd-(?!theme|vid|owner|excl|notrack|visit|vbasic|yt-tracker|tracker-ytkey)/, FINE = /gdbrowser|OTHER_GAMES/;
 
@@ -145,6 +154,9 @@ function carryOver(html) {             // the numbers and rows in the page are t
   for (const id of NIGHTLY) { const a = inner(html, id), b = old && inner(old, id); if (!a) throw new Error(`index.html: no #${id}`); html = html.slice(0, a[0]) + (b ? old.slice(...b) : '') + html.slice(a[1]); }
   const cut = (s) => { const a = s.indexOf('<!-- TOP100:START'); return a < 0 ? null : [s.indexOf('-->', a) + 3, s.indexOf('<!-- TOP100:END -->')]; };
   const a = cut(html), b = cut(old); html = html.slice(0, a[0]) + (b ? old.slice(...b) : '\n          ') + html.slice(a[1]);
+  const links = /<!-- LISTS:START -->[\s\S]*?<!-- LISTS:END -->/;       // which lists there are is different here too
+  if (!links.test(html)) throw new Error('index.html: no LISTS markers');
+  html = html.replace(links, () => links.exec(old)?.[0] || '<!-- LISTS:START --><!-- LISTS:END -->');
   return html.replace(/(<input id="search"[^>]* placeholder=")[^"]*"/, `$1${/<input id="search"[^>]* placeholder="([^"]*)"/.exec(old)?.[1] || 'Search creators…'}"`);
 }
 const count = (s, f) => (typeof f === 'string' ? s.split(f).length - 1 : (s.match(new RegExp(f.source, f.flags.includes('g') ? f.flags : f.flags + 'g')) || []).length);
