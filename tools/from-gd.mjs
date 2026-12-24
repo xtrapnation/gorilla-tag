@@ -125,9 +125,13 @@ const FILES = {
     ['    # GitHub\'s clock is UTC', '    # Half an hour after the first tracker on channelranks.com, which uses the same YouTube key.\n    # GitHub\'s clock is UTC'], ['(07:05 UTC = midnight PDT in summer, 08:05 UTC = midnight PST in winter)', '(07:35 UTC = after midnight PDT in summer, 08:35 UTC = after midnight PST in winter)'], ['(07:05 UTC in winter)', '(07:35 UTC in winter)'],
     ["        type: boolean\n        default: false\n\npermissions", "        type: boolean\n        default: false\n      import:\n        description: 'Make the list from backups/import-seed.json, or add the channels that are left in it'\n        type: boolean\n        default: false\n      limit:\n        description: 'With the one above: only this many of the biggest (empty: all that are left)'\n        type: string\n        default: ''\n\npermissions"],
     ['the backup file (and store milestone card images)\n  issues: write              # milestone notifications are opened as issues', 'the backup file'],
-    ['|| hour === "23";', '|| hour === "23" || !last;   // (no list yet: see "import")'],
+    ['|| hour === "23";', '|| hour === "23" || !last;   // (no list yet: see "import")\n            let left = 0;                 // channels from the import list that nobody has looked at yet\n            try { left = JSON.parse(fs.readFileSync("backups/import-report.json", "utf8")).left; } catch (e) {}'],
+    ['`skip=${skip ? "true" : "false"}\\n`);', '`skip=${skip ? "true" : "false"}\\nleft=${left > 0 ? "true" : "false"}\\n`);'],
     ['      - name: Fetch stats and save to Firestore\n', `      - name: Add the channels from the import list
-        if: github.event.inputs.import == 'true'
+        # by hand, or on its own in the next nightly update while channels are left (the day's YouTube limit doesn't fit them all)
+        if: github.event.inputs.import == 'true' || (steps.gate.outputs.skip == 'false' && steps.gate.outputs.left == 'true')
+        continue-on-error: \${{ github.event_name == 'schedule' }}   # the night's numbers matter more
+        timeout-minutes: 10
         run: node scripts/import.mjs
         env:
           LIMIT: \${{ github.event.inputs.limit }}

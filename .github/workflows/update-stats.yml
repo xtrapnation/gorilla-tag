@@ -63,12 +63,17 @@ jobs:
             try { last = JSON.parse(fs.readFileSync("backups/tracker-data.json", "utf8")).updatedAt; } catch (e) {}
             const hour = new Date().toLocaleString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", hourCycle: "h23" });
             const skip = (last && day(last) === day(Date.now())) || hour === "23" || !last;   // (no list yet: see "import")
+            let left = 0;                 // channels from the import list that nobody has looked at yet
+            try { left = JSON.parse(fs.readFileSync("backups/import-report.json", "utf8")).left; } catch (e) {}
             console.log(`Pacific now: ${day(Date.now())} ${hour}h, last update: ${last ? day(last) : "never"} -> ${skip ? "skip" : "run"}`);
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, `skip=${skip ? "true" : "false"}\n`);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `skip=${skip ? "true" : "false"}\nleft=${left > 0 ? "true" : "false"}\n`);
           '
 
       - name: Add the channels from the import list
-        if: github.event.inputs.import == 'true'
+        # by hand, or on its own in the next nightly update while channels are left (the day's YouTube limit doesn't fit them all)
+        if: github.event.inputs.import == 'true' || (steps.gate.outputs.skip == 'false' && steps.gate.outputs.left == 'true')
+        continue-on-error: ${{ github.event_name == 'schedule' }}   # the night's numbers matter more
+        timeout-minutes: 10
         run: node scripts/import.mjs
         env:
           LIMIT: ${{ github.event.inputs.limit }}
