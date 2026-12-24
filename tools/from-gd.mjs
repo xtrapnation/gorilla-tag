@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), FROM = path.resolve(process.argv[2] || path.join(HERE, '../gd-tracker-repo'));
-const VERSION = '1.0.5';           // the ?v= behind the site's own files: raise it with every change to css/ or js/
+const VERSION = '1.0.6';           // the ?v= behind the site's own files: raise it with every change to css/ or js/
 const read = (f) => fs.readFileSync(path.join(FROM, f), 'utf8').replace(/\r\n/g, '\n');
 const mine = (f) => { try { return fs.readFileSync(path.join(HERE, f), 'utf8').replace(/\r\n/g, '\n'); } catch { return ''; } };
 
@@ -64,7 +64,7 @@ const FILES = {
     [/const UPDATES = \[\n[\s\S]*?\n\];/, () => UPDATES],
   ],
   'js/public.js': [['${FS_ROOT}/suggestions?', '${FS_URL}/suggestions?']],
-  'js/admin.js': [['`${FS_ROOT}/suggestions?pageSize=300`', '`${FS_URL}/suggestions?pageSize=300`'],
+  'js/admin.js': [['const SUGGESTIONS = `${FS_ROOT}/suggestions`;', 'const SUGGESTIONS = `${FS_URL}/suggestions`;'],
     ["'Gorilla Tag' : 'Geometry Dash'}: ${VIS_LAND", "'Gorilla Tag' : '{other-name}'}: ${VIS_LAND"], ["[['/gorilla-tag/', 'Gorilla Tag']]", "[['{other-path}', '{other-name}']]"]],
   'js/creator.js': [["['var(--accent)', 'var(--gold)', 'var(--rose)', 'var(--green)']", "['var(--accent)', 'var(--t-big)', 'var(--t-mega)', 'var(--green)']"]],
   'js/visits.js': [
@@ -101,7 +101,7 @@ const FILES = {
     ['v.gd = GD_STRONG.test(v.text) || (weakOk && GD.test(v.text));', 'v.gd = !GOOGLES_TAG.test(v.text) && (STRONG_WORDS.test(v.text) || (!OTHER_GAMES.test(v.text) && (STRONG_WORDS.test(v.about) || (weakOk && GD.test(v.text)))));'],
     [/const SEARCHES = \[\n[\s\S]*?\n\];/, () => SEARCHES],
     ['videos: vids.length, gdViews,', 'videos: vids.length, last: vids[0]?.at || 0, gdViews,'],
-    ['`${ROOT}/tracker/data`', '`${ROOT}/games/gorilla-tag`'], ['stored in tracker/data', 'stored in games/gorilla-tag'], ['`${ROOT}/suggestions?pageSize=300`', '`${ROOT}/games/gorilla-tag/suggestions?pageSize=300`'], ['(Firestore collection `suggestions`)', '(Firestore collection `games/gorilla-tag/suggestions`)'],
+    ['`${ROOT}/tracker/data`', '`${ROOT}/games/gorilla-tag`'], ['stored in tracker/data', 'stored in games/gorilla-tag'], ['const SUGGESTIONS = `${ROOT}/suggestions`;', 'const SUGGESTIONS = `${ROOT}/games/gorilla-tag/suggestions`;'], ['(Firestore collection `suggestions`)', '(Firestore collection `games/gorilla-tag/suggestions`)'],
     ['async function checkChannel(ch, now) {', 'export async function checkChannel(ch, now, pages = 1) {'], ['// One channel: last 50 uploads (titles,', '// One channel: last 50 uploads, or more with more pages (titles,'],
     [/  const list = await yt\(`playlistItems[\s\S]*?const vids = \(det\.items \|\| \[\]\)\.map\(/, () => `  const items = [];
   for (let page = 1, token = ''; page <= pages && token != null; page++) {
