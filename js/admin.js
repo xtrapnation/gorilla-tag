@@ -552,7 +552,7 @@ async function reviewDismiss() {
   ownerSay(`✓ Dismissed ${keys.length}`, 'ok');
   renderReview();
 }
-// Dismissed channels never come back from the search. Saved in tracker/data → reviewDismissed. → true when saved
+// Dismissed channels never come back from the search. Saved in games/gorilla-tag → reviewDismissed. → true when saved
 async function addDismissed(keys) {
   const job = saveQueue.then(async () => {
     for (let again = 0; ; again++) {

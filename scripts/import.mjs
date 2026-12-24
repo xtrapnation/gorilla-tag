@@ -1,4 +1,4 @@
-// The first list. Runs once, by hand: Actions → "Update YouTube stats" → Run workflow → tick "First time only".
+// The first list. Runs once, by hand: Actions → "Update YouTube stats" → Run workflow → tick "Make the list from backups/import-seed.json, …".
 //
 // backups/import-seed.json holds every channel that turned up in the searches of December 2026 ([channel id, 1 when a YouTube
 // research tool files it under Gorilla Tag]). Each one is looked at with YouTube's own data, by the rules the

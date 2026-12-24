@@ -182,7 +182,7 @@ function findCreator(key) {
 // When the nightly update runs (just after midnight in California), in the reader's own time, like "10:00"
 function nightTime() {
   const day = new Date().toISOString().slice(0, 10), hour = (t) => Number(new Date(t).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' }));
-  const t = [7, 8].map((h) => Date.parse(`${day}T0${h}:00:00Z`)).find((x) => hour(x) === 0);      // (summer and winter time)
+  const t = [7, 8].map((h) => Date.parse(`${day}T0${h}:35:00Z`)).find((x) => hour(x) === 0);      // (summer and winter time)
   return new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 }
 if ($('#night-at')) $('#night-at').textContent = `around ${nightTime()} your time`;     // in the Legend (not in an older copy of the page)
