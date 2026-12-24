@@ -7,15 +7,20 @@ const segOn = (sel, key, val) => $$(sel + ' button').forEach((b) => { const on =
 
 /* ═══════════════ TOP UPLOADS WINDOW ═══════════════ */
 const ups = { win: 1, kind: 'shorts' };
+const uploadsHash = () => `uploads?w=${ups.win}&k=${ups.kind}`;
 const fmtDur = (s) => (s == null ? '' : s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
 const thumbHtml = (id) => `<img src="https://i.ytimg.com/vi/${esc(id)}/mqdefault.jpg" alt="" width="320" height="180" loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
-function openUploads() {
+// opts from the link (#uploads?w=7&k=long); anything missing keeps its current value
+function openUploads(opts = {}) {
+  if (opts.w === '1' || opts.w === '7') ups.win = Number(opts.w);
+  if (opts.k === 'shorts' || opts.k === 'long') ups.kind = opts.k;
   showView('uploads');
   renderUploads();
 }
 function renderUploads() {
   segOn('#up-win', 'w', ups.win);
   segOn('#up-kind', 'k', ups.kind);
+  if (state.view === 'uploads' && !$('#dlg-creator').open) setHash(uploadsHash());
   const h = highlightsData;
   if (state.source === 'none') { $('#up-list').innerHTML = '<div class="rev-empty">Not available: the creator list didn\'t load.</div>'; $('#up-note').textContent = ''; return; }
   const at = h?.updatedAt ? Date.parse(h.updatedAt) : Date.now();
@@ -163,6 +168,12 @@ function firstSeen(h, id) {
   const ds = [...Object.keys(h.weekly), ...Object.keys(h.daily)].filter((d) => (h.weekly[d] || h.daily[d])?.[id]).sort();
   return ds[0] ? dayMs(ds[0]) : null;
 }
+// The snapshot the nightly job counts a 7 or 28 day gain from: that many days back, or up to 3 more after missed nights
+function snapBefore(h, c, w) {
+  const day = dayMs(pacificDay(c.fetchedAt || Date.now()));
+  for (let n = w; n <= w + 3; n++) { const v = h.daily[isoDay(day - n * 864e5)]?.[c.channelId]; if (v) return v; }
+  return null;
+}
 // Growth over 7 / 28 / 90 / 365 days: gain, % and per day. 7d and 28d come from the nightly job (they
 // include its corrections); 90d and 1 year are worked out from the snapshots once there's enough history.
 // h = undefined while the history is still loading.
@@ -177,12 +188,13 @@ function growthTableHtml(c, h) {
     return `<td title="${pctTxt ? pctTxt + ', ' : ''}about ${fmtG(Math.round(perDay))} a day"><span class="gv ${gain > 0 ? 'pos' : gain < 0 ? 'neg' : ''}">${fmtG(gain)}</span><span class="gs">${pctTxt ? `<span>${pctTxt}</span>` : ''}<span>${fmtG(Math.round(perDay))}/day</span></span></td>`;
   };
   const row = (label, now, k, idx) => `<tr><td>${label}</td>${[7, 28, 90, 365].map((w) => {
-    if (w <= 28) { const g = c[`${k}${w}d`]; return cell(g, now != null && g != null ? now - g : null, w); }
+    // (the % is of the count at the start, as above the graph: a corrected view gain can't be taken off today's count for that)
+    if (w <= 28) { const g = c[`${k}${w}d`]; return cell(g, now != null && g != null ? (h && snapBefore(h, c, w)?.[idx]) ?? now - g : null, w); }
     if (h === undefined) return '<td><span class="gv na">…</span><span class="gs">loading</span></td>';
     if (!h || now == null) return cell(null);
     const b = snapNear(h, c.channelId, nowT - w * 864e5, w >= 365 ? 10 : 5);
-    if (!b || b.v[idx] == null) return cell(null);
-    return cell(now - b.v[idx], b.v[idx], Math.max(1, Math.round((nowT - b.t) / 864e5)));
+    if (!b || b.v[idx] == null || c[k + 'ResetDay'] > isoDay(b.t)) return cell(null);
+    return cell(now - b.v[idx] + (idx === 1 ? viewFixes(h.fixes[c.channelId], b.t, nowT) : 0), b.v[idx], Math.max(1, Math.round((nowT - b.t) / 864e5)));
   }).join('')}</tr>`;
   return `<table><thead><tr><th scope="col"><span class="sr-only">Gained in</span></th><th scope="col">7 days</th><th scope="col">28 days</th><th scope="col">90 days</th><th scope="col">1 year</th></tr></thead><tbody>
     ${row('<span class="m-hide">Subscribers</span><span class="m-show">Subs</span>', c.subscribers, 'subGrowth', 0)}${row('Views', c.totalViews, 'viewGrowth', 1)}</tbody></table>`;
@@ -243,13 +255,13 @@ function drawCreatorFile(c) {
   const { prof, hist } = cr, loading = hist === undefined, h = hist?.failed ? null : hist;
   drawBanner(prof);
   // header line: @handle · joined YouTube · tracked since
-  const since = h ? firstSeen(h, c.channelId) : null, handle = prof?.handle || handleOf(c);
+  const since = dayMs(c.addedAt) || (h ? firstSeen(h, c.channelId) : null), handle = prof?.handle || handleOf(c);
   crPut('#cr-sub', [
     handle ? `<span>${esc(handle.startsWith('@') ? handle : '@' + handle)}</span>` : '',
     prof === undefined ? crHold('Joined YouTube Jan 2020') : prof?.createdAt ? `<span>Joined YouTube <b>${fmtDate(prof.createdAt, false)}</b></span>` : '',
-    loading ? crHold('Tracked since Nov 26') : since ? `<span>Tracked since <b>${fmtDay(since)}</b></span>` : '',
+    since ? `<span>Tracked since <b>${fmtDay(since)}</b></span>` : loading ? crHold('Tracked since Nov 26') : '',
   ].join(''));
-  const tracked = loading ? dayMs(CONFIG.historyStart) : since;
+  const tracked = since || (loading ? dayMs(CONFIG.historyStart) : null);
   $('#cr-growth-note').textContent = hist?.failed ? "Couldn't load the history, so longer periods are missing. Try again under the graph."
     : tracked && Date.now() - tracked < 365 * 864e5 ? '90 days and 1 year fill in as the history builds up' : '';
   crPut('#cr-growth', growthTableHtml(c, h));
@@ -366,7 +378,10 @@ const CMP_METRICS = { vd: 'views per day', sd: 'subscribers per day', v: 'total 
 // missing: creators in a compare link who aren't in the list yet ({ key, at: their place in the link }). Someone who was
 // added since last night only comes with the live list, so until the list is complete they stay in the address.
 const cmp = { list: [], missing: [], metric: 'vd', range: '30' };
-function openCompare(keys = [], push = true) {
+// opts from the link (#compare=A,B?m=sd&r=90); anything missing keeps its current value
+function openCompare(keys = [], push = true, opts = {}) {
+  if (Object.hasOwn(CMP_METRICS, opts.m)) cmp.metric = opts.m;
+  if (Object.hasOwn(RANGE_NAMES, opts.r)) cmp.range = opts.r;
   keys = [...new Set(keys)];
   cmp.list = [...new Set(keys.map(findCreator).filter(Boolean))].slice(0, 4);
   const lost = keys.map((key, at) => ({ key, at })).filter((x) => !findCreator(x.key));
@@ -447,7 +462,7 @@ async function renderCompareChart() {
     if (keys() !== asked || state.view !== 'compare') return;       // other creators were picked, or another tab
     if (h.failed) { chartMessage(box, chartErrorHtml(h.failed)); return; }
   }
-  updateRangeButtons('#cmp-range', h, cmp.range, (r) => { cmp.range = r; segOn('#cmp-range', 'r', r); });
+  updateRangeButtons('#cmp-range', h, cmp.range, (r) => { cmp.range = r; segOn('#cmp-range', 'r', r); if (!$('#dlg-creator').open) setHash(viewHash()); });
   if (!chartChanged(box, [cmp.list.map((c) => [creatorKey(c), c.name, c.subscribers, c.totalViews, c.fetchedAt]), cmp.metric, cmp.range])) return;
   const i = cmp.metric[0] === 's' ? 1 : 2, perDay = cmp.metric.length > 1;
   const unit = i === 1 ? 'subscribers' : 'views', label = `${cmp.list.map((c) => c.name).join(' and ')}: ${CMP_METRICS[cmp.metric]}, ${RANGE_NAMES[cmp.range]}`;
@@ -469,7 +484,7 @@ function compareSuggest() {
     const hits = state.creators.filter((c) => !have.has(c)).map((c) => ({ c, r: searchRank(c, q) })).filter((x) => x.r)
       .sort((a, b) => b.r - a.r || (b.c.subscribers || 0) - (a.c.subscribers || 0)).slice(0, 8);
     box.innerHTML = hits.length ? hits.map(({ c, r }, i) => {
-      const at = r === 1 ? handleOf(c) : '';
+      const at = r === 1 ? foundHandle(c, q) : '';
       return `<button type="button" role="option" tabindex="-1" id="cmp-opt-${i}" class="${i ? '' : 'on'}" data-add="${esc(creatorKey(c))}">${avatarHtml(c)}${esc(c.name)}${at && at.toLowerCase().includes(plain) ? `<span class="tag handle">${esc(at)}</span>` : ''}<small>${fmtSubs(c.subscribers)}<span class="sr-only"> subscribers</span></small></button>`;
     }).join('') : '<div class="empty-note" role="option" aria-disabled="true" style="padding:8px">' + (state.source === 'none' ? "Not available: the creator list didn't load." : 'No creators match.') + '</div>';
   }
@@ -511,8 +526,8 @@ function refreshOpenWindows() {
 // button and shared links work. A creator (#c=…) opens in a window on top of whichever tab is showing.
 const VIEW_TITLES = { rankings: 'Rankings', uploads: 'Top uploads', milestones: 'Subscriber milestones', favourites: 'Your favourites' };
 const viewTitle = () => (state.view === 'compare' ? (cmp.list.length ? `Compare ${cmp.list.map((c) => c.name).join(' vs ')}` : 'Compare creators') : VIEW_TITLES[state.view] || '');
-const viewHash = () => (state.view === 'creators' ? '' : state.view === 'compare' && compareKeys().length ? `compare=${compareKeys().map(encodeURIComponent).join(',')}`
-  : state.view === 'rankings' ? rankingsHash() : state.view === 'milestones' ? milestonesHash() : state.view);
+const viewHash = () => (state.view === 'creators' ? '' : state.view === 'compare' && compareKeys().length ? `compare=${compareKeys().map(encodeURIComponent).join(',')}?m=${cmp.metric}&r=${cmp.range}`
+  : state.view === 'rankings' ? rankingsHash() : state.view === 'milestones' ? milestonesHash() : state.view === 'uploads' ? uploadsHash() : state.view);
 const listView = () => state.view === 'creators' || state.view === 'favourites';
 function showView(v) {
   const prev = state.view;
@@ -569,20 +584,21 @@ function creatorLeft() {
 addEventListener('popstate', () => { if (leavingCreator) creatorLeft(); });
 
 const VIEWS = ['creators', 'rankings', 'uploads', 'compare', 'milestones', 'favourites'];
-// What an address means: "rankings?l=pct&k=views&w=7" → { view, opts }, "compare=A,B" → { view, keys }, "c=A" → { creator }.
+// What an address means: "rankings?l=pct&k=views&w=7" → { view, opts }, "compare=A,B?m=sd&r=90" → { view, keys, opts }, "c=A" → { creator }.
 // view is null for a tab that doesn't exist. A link that got damaged on the way (a stray %) is read as it is.
 const plainHash = (h) => { try { return decodeURIComponent(h); } catch (e) { return h; } };
 function readHash(hash) {
   const raw = plainHash(hash.replace(/^#/, '')), q = raw.indexOf('?'), name = q < 0 ? raw : raw.slice(0, q);
+  const opts = q < 0 ? {} : Object.fromEntries(new URLSearchParams(raw.slice(q + 1)));
   if (name.startsWith('c=')) return { raw, creator: name.slice(2) };
-  if (/^compare(=|$)/.test(name)) return { raw, view: 'compare', keys: name.slice(8).split(',').filter(Boolean) };
-  return { raw, view: !name ? 'creators' : VIEWS.includes(name) ? name : null, opts: q < 0 ? {} : Object.fromEntries(new URLSearchParams(raw.slice(q + 1))) };
+  if (/^compare(=|$)/.test(name)) return { raw, view: 'compare', keys: name.slice(8).split(',').filter(Boolean), opts };
+  return { raw, view: !name ? 'creators' : VIEWS.includes(name) ? name : null, opts };
 }
 // a tab's address can carry its settings after a "?": #rankings?l=pct&k=views&w=7, #milestones?t=recent&sort=eta
 function openView(v, push = true, opts = {}) {
-  if (v === 'compare') openCompare(compareKeys(), push);
+  if (v === 'compare') openCompare(compareKeys(), push, opts);
   else if (v === 'rankings') openRankings(opts);
-  else if (v === 'uploads') openUploads();
+  else if (v === 'uploads') openUploads(opts);
   else if (v === 'milestones') openMilestones(opts);
   else showView(v === 'favourites' ? v : 'creators');
 }
@@ -590,7 +606,7 @@ function openView(v, push = true, opts = {}) {
 // leaves the tab as it was, without redrawing it or moving the page. → false then
 function openTab(to, always = false) {
   if (!always && to.view === state.view && to.raw === plainHash(viewHash())) return false;
-  if (to.keys?.length) openCompare(to.keys); else openView(to.view, true, to.opts);
+  if (to.keys?.length) openCompare(to.keys, true, to.opts); else openView(to.view, true, to.opts);
   return true;
 }
 // Follows the address: when the page opens, and after every click on a link, Back and Forward

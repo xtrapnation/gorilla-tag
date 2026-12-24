@@ -126,7 +126,7 @@ function onFirstList() {
   if (firstListDone) return;
   firstListDone = true;
   const asked = location.hash;             // (the pages in c/ link to these two windows)
-  for (const start of [routeHash, startVisitCounting, loadHighlights]) try { start(); } catch (e) { console.error(e); }
+  for (const start of [routeHash, restorePlace, startVisitCounting, loadHighlights]) try { start(); } catch (e) { console.error(e); }
   if (asked === '#what-we-count') $('#dlg-privacy').showModal();
   if (asked === '#suggest') openSuggest();
 }
@@ -154,10 +154,13 @@ async function init() {
 const tabInUse = () => document.hidden || !!state.token || !!$('dialog[open]');
 let lastLook = 0, lookAgain = false;       // lookAgain: there was no connection yet, so try again in a minute
 async function catchUp() {
+  // The owner's sign-in has run out: then this is a tab like any other again, unless something is still going on in it
+  if (state.token && Date.now() > state.tokenUntil && !document.hidden && !$('dialog[open]') && !state.fetching && !ownerBusy()) signOut();
   if (!state.settled || tabInUse() || Date.now() - (state.statsAt || 0) < 24.5 * 36e5 || Date.now() - lastLook < 10 * 6e4) return;
   lastLook = Date.now();
   const had = state.creators.length, got = await updateList(had ? { ...state } : null, { night: true, quiet: true });
   lookAgain = !got.night; if (lookAgain) lastLook = 0;
+  if (notSaved()) setSync('error');                                    // (still not saved, whatever list is on screen)
   if (!got.changed) return;
   if (!had) { routeHash(); retryMissingCreator(); }                    // the first list there is: now a link to a creator can be opened
   $('#notice').classList.remove('show');
@@ -183,6 +186,7 @@ function signInLabels(on) {
   if (on) top.hidden = false;                                 // visitors never see it; where the owner signed in once it stays
   if (foot) foot.textContent = on ? 'Sign out' : 'Owner sign-in';
 }
+const notSaved = () => typeof unsaved !== 'undefined' && !!unsaved;     // the owner's last change (js/admin.js, if that's loaded)
 let ownerToolsP = null;
 function ownerTools() {
   return ownerToolsP || (ownerToolsP = Promise.all([
@@ -200,7 +204,10 @@ function wireSignIn() {
     if (!b) continue;
     // start before the click: browsers only let Google's window open for a moment after it
     for (const ev of ['pointerenter', 'focus', 'touchstart']) b.addEventListener(ev, warmOwnerTools, { once: true, passive: true });
-    b.addEventListener('click', () => ownerTools().then(() => (state.isOwner || savedSignIn() ? signOut() : signIn()),
+    b.addEventListener('click', () => ownerTools().then(() => {
+      if (!state.isOwner && !savedSignIn()) signIn();
+      else if (!notSaved() || confirm("Your last change isn't saved yet. Sign out anyway? It's kept in this browser until you sign in again.")) signOut();
+    },
       () => toast("Couldn't load the owner tools. Check your connection and try again.", 'err')));
   }
 }
@@ -357,7 +364,7 @@ function wire() {
   }));
   $('#m-sort').addEventListener('change', (e) => {
     state.sortKey = e.target.value;
-    state.sortDir = state.sortKey === 'name' ? 1 : -1;
+    state.sortDir = firstDir(state.sortKey);
     render();
   });
   $('#m-dir').addEventListener('click', () => { state.sortDir *= -1; render(); });
@@ -408,7 +415,7 @@ function wire() {
     const th = e.target.closest('th[data-sort]'); if (!th) return;
     const k = th.dataset.sort;
     if (state.sortKey === k) state.sortDir *= -1;
-    else { state.sortKey = k; state.sortDir = (k === 'name' || k === 'rank' || k === 'uploading') ? 1 : -1; }
+    else { state.sortKey = k; state.sortDir = firstDir(k); }
     render();
   });
   $('#tbody').addEventListener('click', (e) => {
@@ -448,9 +455,9 @@ function wire() {
     }
   }, true);
 
-  // dialogs: a click next to one closes it, and any button with data-open-dialog="its-id" opens it
+  // dialogs: a click next to one closes it (not the second one of a double-click on the button that opened it), and any button with data-open-dialog="its-id" opens it
   $$('dialog').forEach((d) => {
-    d.addEventListener('click', (e) => { if (clickedBeside(d, e) || e.target.closest('[data-close]')) d.close(); });
+    d.addEventListener('click', (e) => { if ((e.detail < 2 && clickedBeside(d, e)) || e.target.closest('[data-close]')) d.close(); });
   });
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-open-dialog]'), d = b && document.getElementById(b.dataset.openDialog);
@@ -519,8 +526,8 @@ function wire() {
   segPick('#cr-vtab', (b) => { cr.vtab = b.dataset.v; renderCreatorVideos(); });
   segPick('#cr-metric', (b) => { cr.metric = b.dataset.m; renderCreatorChart(); });
   segPick('#cr-range', (b) => { cr.range = b.dataset.r; renderCreatorChart(); });
-  segPick('#cmp-metric', (b) => { cmp.metric = b.dataset.m; renderCompareChart(); });
-  segPick('#cmp-range', (b) => { cmp.range = b.dataset.r; renderCompareChart(); });
+  segPick('#cmp-metric', (b) => { cmp.metric = b.dataset.m; setHash(viewHash()); renderCompareChart(); });
+  segPick('#cmp-range', (b) => { cmp.range = b.dataset.r; setHash(viewHash()); renderCompareChart(); });
   $('#cmp-chips').addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (!b) return; const n = Number(b.dataset.rm); cmp.list = cmp.list.filter((c, i) => i !== n); renderCompare(); });
   const cmpAdd = (key) => { const c = findCreator(key); if (c && cmp.list.length < 4 && !cmp.list.includes(c)) { cmp.list = [...cmp.list, c]; renderCompare(); } $('#cmp-input').value = ''; $('#cmp-sugg').classList.remove('open'); $('#cmp-input').focus(); };
   $('#cmp-input').addEventListener('input', compareSuggest);
@@ -539,7 +546,8 @@ function wire() {
   });
   // (both: when the ?… part of the address changes too, going back or forward only says "popstate". "hashchange" comes a
   // moment later: when the address has changed again by then, it's about a place that was already left)
-  addEventListener('popstate', () => { routeHash(); syncUrl(); });      // (syncUrl: the address says which search and filters are on now)
+  // (the windows without an address of their own don't stay open over another tab. The owner's do: there may be typing in them)
+  addEventListener('popstate', () => { for (const id of ['legend', 'suggest', 'privacy']) $('#dlg-' + id).close(); routeHash(); syncUrl(); });      // (syncUrl: the address says which search and filters are on now)
   addEventListener('hashchange', (e) => { if (e.newURL === location.href) routeHash(); });
   updateFavBtn();
   // suggest

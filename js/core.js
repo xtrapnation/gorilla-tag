@@ -57,7 +57,7 @@ const LANG_CODES = { english: 'EN', spanish: 'ES', russian: 'RU', vietnamese: 'V
 const UPLOAD = { yes: 'Active', rare: 'Rarely', no: 'Inactive' };
 const STAT_FIELDS = ['subscribers', 'totalViews', 'fetchedAt',
   'videoCount', 'uploads1d', 'uploads7d', 'uploads28d', 'uploadsCapped', 'uploads120d', 'lastUploadAt',
-  'medianViews', 'medianOf', 'uploadWeeks', 'goneSince', 'goneChecks', 'addedAt',
+  'medianViews', 'medianOf', 'uploadWeeks', 'goneSince', 'goneChecks', 'addedAt', 'handle',
   'subGrowth1d', 'subGrowth7d', 'subGrowth28d', 'viewGrowth1d', 'viewGrowth7d', 'viewGrowth28d'];
 const RECENT_PAGES = 20; // up to 1,000 recent videos per channel when counting uploads in the last 28 days
 
@@ -190,7 +190,7 @@ function timeAgo(ts) {
   const d = Math.floor(h / 24), mo = Math.max(2, Math.floor(d / 30.4));
   return d === 1 ? 'yesterday' : d < 60 ? d + 'd ago' : mo < 24 ? mo + 'mo ago' : Math.floor(d / 365) + 'y ago';
 }
-function toast(text, kind = '') {
+function toast(text, kind = '', ms = 0) {
   const el = document.createElement('div');
   el.className = 'toast ' + kind;
   el.textContent = text;
@@ -199,7 +199,8 @@ function toast(text, kind = '') {
   if (win && !win.contains(box)) { win.append(box); win.addEventListener('close', () => document.body.append(box), { once: true }); }
   for (const t of [...box.children]) if (t.textContent === text) t.remove();       // the same message twice: only the new one
   box.append(el);
-  setTimeout(() => el.remove(), Math.max(kind === 'err' ? 7000 : 3500, text.length * 80));     // long ones stay long enough to read
+  setTimeout(() => el.remove(), Math.max(ms, kind === 'err' ? 7000 : 3500, text.length * 80));     // long ones stay long enough to read
+  return el;
 }
 const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
 function setSync(s) { $('#sync-dot').className = 'sync-dot ' + s; }

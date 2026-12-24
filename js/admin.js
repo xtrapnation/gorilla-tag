@@ -92,12 +92,14 @@ async function startOwner({ token, until }, resumed = false) {
   newestLoading = true;
   try { missing = await loadNewestList(); } catch (e) { problem = e; console.warn('Newest list not loaded:', e); } finally { newestLoading = false; }
   if (problem?.say) ownerSay(problem.say, 'err');
+  else if (problem?.gone) { offerRestore(); ownerSay(GONE, 'err'); }
   else if (missing) { showNotice('error', missing); ownerSay(missing, 'err'); }
   else if (problem) ownerSay(`Signed in, but the newest list didn't load. ${loadErrorText(problem)} What you see may be out of date.`, 'err');
   else if (!unsaved) { if (!resumed) ownerSay(ownerWindow() ? 'Signed in again. You can carry on.' : 'Signed in. Admin tools are on.', 'ok'); }
   else if (await ownerSave()) ownerSay('Signed in again, and your last change is saved now.', 'ok');
   await review;
   showReviewBadge();
+  if (!problem && !missing) offerKept();
 }
 // Start editing from the newest copy, so a tab that's been open a while can't save stale stats. Nothing can be changed
 // until it's there (canChange). A change that couldn't be saved before goes on top of it.
@@ -118,11 +120,55 @@ async function loadNewestList() {
   const has = latest.creators.length, had = nightly?.creators.length || 0;
   return has < had * 0.9 ? `Signed in, but the database only has ${has.toLocaleString()} creators and last night it had ${had.toLocaleString()}. If you didn't remove them yourself, don't change anything yet: last night's list is still in backups/tracker-data.json.` : '';
 }
+// A button in the message above the list
+const noticeButton = (text, fn) => $('#notice').append(' ', Object.assign(document.createElement('button'), { type: 'button', className: 'btn sm', textContent: text, onclick: (e) => whileBusy(e.currentTarget, fn) }));
+// The database answers, but the list in it is gone (see loadLive). This page still has one, so that can go back.
+const GONE = "The database has no list in it any more, so nothing can be saved.";
+function offerRestore() {
+  showNotice('error', `${GONE} The list on this page can be put back.`);
+  noticeButton('Restore this list', restoreList);
+}
+async function restoreList() {
+  if (!requireOwner()) return;
+  if (newestLoading || state.fetching) { ownerSay('One moment, something is still loading.'); return; }
+  // look again first: it can be back by now, and what's saved has to replace exactly the empty document that was seen here
+  let gone = null;
+  await saveQueue;
+  const nightlyP = loadBackup().catch(() => null);
+  try { await loadLive(); } catch (e) {
+    gone = e.gone;
+    if (!gone) { ownerSay(`Nothing was restored. ${loadErrorText(e)} Try again in a moment.`, 'err'); return; }
+  }
+  if (!gone) {
+    $('#notice').classList.remove('show');
+    await startOwner({ token: state.token, until: state.tokenUntil }, true);
+    ownerSay('The database has a list again, so nothing was restored.');
+    return;
+  }
+  const night = await nightlyP, nightAt = Date.parse(night?.updatedAt) || 0;
+  if (!ownList()) {
+    if (unsaved) { state.creators = unsaved; afterDataChange(); }
+    else if (night && nightAt > (state.statsAt || 0)) {       // a tab that's been open for days: last night's list is newer
+      state.statsAt = nightAt; state.backupIds = new Set(night.creators.map((x) => x.channelId).filter(Boolean));
+      setData(night, 'backup');
+    }
+  }
+  const has = state.creators.length, had = night?.creators.length || 0;
+  if (!has) { ownerSay("There's no list on this page to restore.", 'err'); return; }
+  const from = state.statsAt ? `, with the numbers from ${new Date(state.statsAt).toLocaleString()}` : '';
+  if (!confirm(`Put the list on this page back in the database? It has ${has.toLocaleString()} creators${from}.${had && has !== had ? ` Last night's list had ${had.toLocaleString()}.` : ''}`)) return;
+  if (!(await ownerSave(null, gone))) return;
+  state.source = 'live';
+  $('#notice').classList.remove('show');
+  ownerSay(`✓ The list is back, with ${has.toLocaleString()} creators.`, 'ok');
+}
+// (asked by catchUp in app.js, before it signs out a tab whose sign-in has run out)
+const ownerBusy = () => !!(ownerSaving || unsaved || newestLoading || fetchingOne.size);
 function signOut() {
   try { sessionStorage.removeItem(SIGNIN_KEY); } catch (e) {}
   state.token = null;
   setAdmin(false);
-  setSync(state.source === 'live' ? 'synced' : 'local');
+  setSync(unsaved ? 'error' : state.source === 'live' ? 'synced' : 'local');
 }
 // Every owner request goes through here. Google's sign-in lasts an hour; after that the database answers 401.
 async function ownerFetch(url, opt = {}, expired = 'Your sign-in expired. Sign in again to carry on.') {
@@ -203,58 +249,136 @@ let saveQueue = Promise.resolve(), ownerSaving = 0;
 let unsaved = null;                                           // the list, when the last save failed and it has something the database doesn't
 const mergeNotes = { both: new Set(), gone: new Set() };      // names, for a message once it's saved
 const tell = (text) => Object.assign(new Error(text || 'said already'), { say: text });
-async function ownerSave(c) {
+async function ownerSave(c, empty) {
   ownerSaving++;
-  const job = saveQueue.then(writeDoc);
+  const job = saveQueue.then(() => writeDoc(empty));     // (empty: see writeDoc)
   saveQueue = job.catch(() => {});                            // the next save goes ahead either way
   try { await job; }
   catch (e) {
-    if (ownList()) unsaved = state.creators;
+    if (ownList()) { unsaved = state.creators; keepUnsaved(); }
     setSync('error');
     if (e.say == null) console.error(e);
     if (e.keep) showNotice('error', e.say);                    // (stays on the page, a message goes away)
+    if (e.gone) offerRestore();
     if (e.say !== '') ownerSay(e.say ?? `That couldn't be saved: ${e.message}`, 'err');     // ('' = ownerFetch has said it)
     return false;
   } finally { ownerSaving--; if (rev.loaded) showReviewBadge(); }
-  unsaved = null;
+  unsaved = null; dropKept(TAB);
   const { both, gone } = mergeNotes, names = (set) => { const l = [...set]; set.clear(); return `${l.slice(0, 3).join(', ')}${l.length > 3 ? ` and ${l.length - 3} more` : ''} ${l.length > 1 ? 'were' : 'was'}`; };
   if (both.size) toast(`${names(both)} changed somewhere else too. Your version is the one that's saved.`);
   const them = gone.size > 1 ? 'those creators' : 'that creator';
   if (gone.size) toast(`${names(gone)} removed or replaced somewhere else, so your change to ${them} isn't saved.`, 'err');
   return !c || state.creators.includes(c);
 }
+// It's in this browser's storage as well, for when the tab is closed before it could be saved: the list as this tab knew it
+// (known) and the one with the change (a number = the same as that one in known, [number, creator] = changed, -1 = added).
+// The next time the owner signs in it's only offered (offerKept), and then goes on top of the list as it is by then.
+const KEPT_KEY = 'gtag-tracker-unsaved', TAB = Date.now().toString(36) + Math.random().toString(36).slice(2);      // ⚙️ the key must be unique per site
+const kept = () => { try { return JSON.parse(localStorage.getItem(KEPT_KEY)).filter((x) => x?.doc === CONFIG.doc && Array.isArray(x.known) && Array.isArray(x.list)); } catch (e) { return []; } };
+const setKept = (all) => { try { if (all.length) localStorage.setItem(KEPT_KEY, JSON.stringify(all)); else localStorage.removeItem(KEPT_KEY); return true; } catch (e) { return false; } };
+const dropKept = (tab) => { const all = kept(); if (all.some((x) => x.tab === tab)) setKept(all.filter((x) => x.tab !== tab)); };
+function keepUnsaved() {
+  const was = [...known], at = new Map(was.map((entry, i) => [entry, i])), others = kept().filter((x) => x.tab !== TAB);
+  const list = state.creators.map((c) => { const i = at.get(entryOf(c)) ?? -1; return i >= 0 && !changedKeys(dbClean(c), was[i].db).length ? i : [i, clean(c)]; });
+  if (list.length === was.length && list.every(Number.isInteger)) { dropKept(TAB); return; }      // only newer stats: the next update has those anyway
+  const mine = { tab: TAB, at: Date.now(), doc: CONFIG.doc, known: was.map((entry) => entry.db), list };
+  if (!setKept([...others, mine])) setKept([mine]);           // (no room for all of them)
+}
+// What of a kept change isn't on the list now: added = creators, removed = the ones on the list, changed = [the one on the list, how it was changed, which settings]
+function keptNews({ known: was, list }) {
+  const rows = was.map((db) => ({ db })), now = new Map([...pairUp(state.creators, rows, nameAndNumber, (row) => row.db)].map(([c, row]) => [row, c]));
+  const there = new Set(list.map((x) => (Array.isArray(x) ? x[0] : x))), added = [], changed = [];
+  for (const [i, c] of list.filter(Array.isArray)) {
+    if (i < 0) {
+      const k = chKey(c.url);
+      if (!state.creators.some((x) => (c.channelId && x.channelId === c.channelId) || (k ? chKey(x.url) === k || x.channelId === k : x.name === c.name))) added.push(c);
+      continue;
+    }
+    const x = now.get(rows[i]), db = x && dbClean(x), keys = x ? changedKeys(dbClean(c), was[i]).filter((k) => differ(c, db, [k])) : [];
+    if (keys.length) changed.push([x, c, keys]);
+  }
+  return { added, changed, removed: rows.filter((row, i) => !there.has(i) && now.has(row)).map((row) => now.get(row)) };
+}
+function offerKept() {
+  if (unsaved || !state.isOwner) return;
+  for (const x of kept()) {
+    if (x.tab === TAB) continue;
+    let news; try { news = keptNews(x); } catch (e) { console.warn('Kept change not readable:', e); dropKept(x.tab); continue; }
+    const { added, changed, removed } = news;
+    if (!added.length && !changed.length && !removed.length) { dropKept(x.tab); continue; }       // it's all there already
+    const what = [added.length && `adds ${someNames(added)}`, removed.length && `removes ${someNames(removed)}`, changed.length && `changes ${someNames(changed.map(([c]) => c))}`].filter(Boolean).join('; ');
+    showNotice('warn', `A change you made here ${timeAgo(x.at)} was never saved. It ${what}.`);
+    noticeButton('Put it back', () => useKept(x.tab));
+    noticeButton('Forget it', () => { if (!confirm('Forget this change for good?')) return; dropKept(x.tab); nextKept(); });
+    return;
+  }
+}
+const nextKept = () => { $('#notice').classList.remove('show'); offerKept(); };
+async function useKept(tab) {
+  if (!canChange()) return;
+  if (state.fetching || unsaved) { ownerSay(state.fetching ? 'One moment, the fetch is still running.' : "Your last change isn't saved yet. Save that one first.", 'err'); return; }
+  const x = kept().find((k) => k.tab === tab);                // (looked up again: another tab can have saved it by now)
+  if (!x) { ownerSay('That change is saved already.'); nextKept(); return; }
+  const { added, changed, removed } = keptNews(x);
+  if (removed.length && !confirm(`This removes ${plural(removed.length, 'creator')} from the list: ${someNames(removed, 10)}. Continue?`)) return;
+  for (const [c, to, keys] of changed) {
+    for (const k of keys) if (to[k] == null) delete c[k]; else c[k] = to[k];
+    if (keys.includes('url') && (c.channelId || '') !== (to.channelId || '')) {      // another channel: the old one's numbers aren't this one's
+      c.channelId = to.channelId || ''; c.avatar = to.avatar || null;
+      for (const k of STAT_FIELDS) if (k !== 'addedAt') { if (!to.channelId || to[k] === undefined) delete c[k]; else c[k] = to[k]; }
+    }
+    for (const f of ['subGrowth', 'viewGrowth']) if (keys.includes(f + 'ResetDay') && to[f + 'ResetDay']) for (const w of [1, 7, 28]) c[`${f}${w}d`] = null;
+  }
+  const gone = new Set(removed);
+  state.creators = state.creators.filter((c) => !gone.has(c));
+  let next = Math.max(0, ...state.creators.map((c) => c.id || 0)) + 1;
+  for (const c of added) state.creators.push({ ...c, id: next++ });
+  afterDataChange();
+  const ok = await ownerSave();
+  if (!ok) return;
+  dropKept(tab);
+  ownerSay('✓ That change is saved now.', 'ok');
+  nextKept();
+}
 const LOST = "Couldn't reach the database, so this isn't saved yet. It goes along with the next change you save.";
-async function writeDoc() {
-  const newest = () => loadLive().catch(() => { throw tell(LOST); });
+// gone = put the list back in a database that has none (restoreList). That never goes over a list that's there after all.
+async function writeDoc(gone) {
+  const newest = () => loadLive().catch((e) => { throw e.gone ? Object.assign(tell(GONE), { gone: e.gone }) : tell(LOST); });
+  const lost = gone ? 'No answer from the database, so the list may or may not be back. Press "Restore this list" again: that looks first.' : LOST;
   for (let tries = 1; ; tries++) {
     setSync('syncing');
-    if (!state.docUpdateTime) mergeNewest(await newest());    // (the live list didn't load when signing in)
+    if (!state.docUpdateTime && !gone) mergeNewest(await newest());    // (the live list didn't load when signing in)
     const { keep, trimmed } = await statsToKeep();
     if (!state.token) throw tell("You're signed out, so this isn't saved yet. Sign in again and it will be.");
     // "Updated … ago" means "when the stats were last refreshed", so edits (adding, renaming,
     // deleting creators) leave it alone. Only a full Fetch sets state.updatedAt to now.
     const qs = new URLSearchParams();
     qs.append('updateMask.fieldPaths', 'creators');
-    if (state.updatedAt) qs.append('updateMask.fieldPaths', 'updatedAt');
-    qs.append('currentDocument.updateTime', state.docUpdateTime);
+    // (and when most of those stats aren't in this save, visitors still have last night's: then the time isn't in it either)
+    const at = !trimmed ? state.updatedAt : gone && state.statsAt ? new Date(state.statsAt).toISOString() : null;
+    if (at) qs.append('updateMask.fieldPaths', 'updatedAt');
+    if (gone && !gone.updateTime) qs.append('currentDocument.exists', 'false');
+    else qs.append('currentDocument.updateTime', gone ? gone.updateTime : state.docUpdateTime);
     const rows = state.creators.map((c) => [entryOf(c), dbClean(c)]);     // what the database will have if this works
     const fields = { creators: toFs(state.creators.map((c, i) => (keep.has(c.id) ? dbClean(c, keep) : rows[i][1]))) };
-    if (state.updatedAt) fields.updatedAt = { timestampValue: state.updatedAt };
+    if (at) fields.updatedAt = { timestampValue: at };
     // (no answer within two minutes counts as a lost connection, otherwise every save after this one would wait too)
     const res = await ownerFetch(`${FS_URL}?${qs}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }), signal: AbortSignal.timeout?.(120e3) },
-      'Your sign-in expired before this was saved. Sign in again and it will be.').catch(() => { sent.push(rows); throw tell(LOST); });
+      'Your sign-in expired before this was saved. Sign in again and it will be.').catch(() => { sent.push(rows); throw tell(lost); });
     if (res.ok) {
-      state.docUpdateTime = (await res.json().catch(() => { sent.push(rows); throw tell(LOST); })).updateTime;
+      state.docUpdateTime = (await res.json().catch(() => { sent.push(rows); throw tell(lost); })).updateTime;
       setKnown(rows);
       setSync('synced');
       renderUpdated();
       cacheLocal();
-      if (trimmed && !state.trimToastShown) { state.trimToastShown = true; toast(`Saved. The ${trimmed.toLocaleString()} refreshed stats show for you now and for everyone after tonight's update.`, 'ok'); }
+      if (trimmed && !state.trimToastShown) { state.trimToastShown = true; toast(`Saved. The ${trimmed.toLocaleString()} refreshed stats show for you until you refresh the page, and for everyone after tonight's update.`, 'ok'); }
       return;
     }
     if (res.status === 401) throw tell('');
     const err = (await res.json().catch(() => ({}))).error;
-    if (!(err?.status === 'FAILED_PRECONDITION' || res.status === 409 || res.status === 412)) throw tell(`Cloud save failed, so this isn't saved: ${err?.message || 'HTTP ' + res.status}`);
+    // (404: the whole document is gone, and newest() says so)
+    if (!(err?.status === 'FAILED_PRECONDITION' || res.status === 404 || res.status === 409 || res.status === 412)) throw tell(`Cloud save failed, so this isn't saved: ${err?.message || 'HTTP ' + res.status}`);
+    if (gone) throw tell('The database changed in the meantime, so the list was left alone. Reload the page to see what it has now.');
     mergeNewest(await newest());
     if (tries > 2) throw tell("Somebody else was saving at the same time, so this isn't saved yet. It goes along with the next change you save.");
   }
@@ -272,6 +396,10 @@ function pairUp(rows, others, number, settings = (x) => x) {
   }
   return pairs;
 }
+const nameAndNumber = (c) => `${c.id} ${c.name}`;
+// Which settings are different? (the number on the list and the channel id aren't something the owner sets)
+const changedKeys = (a, b) => Object.keys({ ...a, ...b }).filter((k) => k !== 'id' && k !== 'channelId' && differ(a, b, [k]));
+const someNames = (list, n = 3) => `${list.slice(0, n).map((c) => c.name).join(', ')}${list.length > n ? ` and ${(list.length - n).toLocaleString()} more` : ''}`;
 const differ = (a, b, keys) => keys.some((k) => JSON.stringify(a[k] ?? null) !== JSON.stringify(b[k] ?? null));
 // Somebody else saved. Start from their list, which is newer, and put on top what was done in this tab: the creators
 // added, changed and removed here. Creators stay the same objects, because windows and fetches that are open hold on to them.
@@ -284,7 +412,6 @@ function mergeNewest(latest) {
   // Exactly what a save without an answer sent? Then it did arrive, and what was done here since then goes on top of that
   const arrived = sent.find((rows) => rows.length === theirs.length && theirs.every((s, i) => { const now = dbClean(s), db = rows[i][1]; return !differ(now, db, Object.keys({ ...now, ...db })); }));
   if (arrived) setKnown(arrived);
-  const nameAndNumber = (c) => `${c.id} ${c.name}`;
   const before = pairUp(theirs, known, nameAndNumber, (entry) => entry.db);       // their creator → how this tab knew it (none: added somewhere else)
   // Link and name both changed somewhere else: then the number says which one it is. New creators get the highest number + 1,
   // so theirs can't be a new one as long as a creator with a higher number has been there all along.
@@ -344,7 +471,7 @@ function mergeCreator(c, s, was) {
     if ((s.fetchedAt || 0) > (c.fetchedAt || 0)) for (const k of STAT_FIELDS) if (s[k] !== undefined) c[k] = s[k];
   } else if (movedThere) clash = true;
   // growth that was reset, here or there, starts again from that day
-  if (was) for (const f of ['subGrowth', 'viewGrowth']) if (differ(c, was, [f + 'ResetDay'])) for (const w of [1, 7, 28]) c[`${f}${w}d`] = null;
+  if (was) for (const f of ['subGrowth', 'viewGrowth']) if ((c[f + 'ResetDay'] || '') > (was[f + 'ResetDay'] || '')) for (const w of [1, 7, 28]) c[`${f}${w}d`] = null;
   return clash;
 }
 
@@ -444,7 +571,7 @@ async function openReview() {
   await loadReviewData();
   if ($('#dlg-review').open) renderReview();
 }
-const uplSelect = (v) => `<select data-f="uploading" aria-label="Upload status"><option value="auto"${v === 'auto' ? ' selected' : ''}>Automatic</option>${['yes', 'rare', 'no'].map((k) => `<option value="${k}">${UPLOAD[k]}</option>`).join('')}</select>`;
+const uplSelect = (v) => `<select data-f="uploading" aria-label="Upload status"><option value="auto"${v === 'auto' ? ' selected' : ''}>Automatic</option>${['yes', 'rare', 'no'].map((k) => `<option value="${k}"${v === k ? ' selected' : ''}>${UPLOAD[k]}</option>`).join('')}</select>`;
 const REV_CHANGES = 80;                                       // changes shown before "Show all"
 function reviewHtml() {
   const ext = (url, inner) => `<a href="${esc(url)}" target="_blank" rel="noopener">${inner}</a>`;
@@ -460,7 +587,7 @@ function reviewHtml() {
         <div class="rev-why"><b>${fmtSubs(c.subs)}</b> subs · GTag: <b>${esc(c.gdViews)}%</b> of views, <b>${esc(c.gdUploads)}%</b> of uploads${c.sample?.[0] ? ` · ${esc(c.sample[0])}` : ''}</div>
         ${c.note ? `<div class="rev-why">“${esc(c.note)}”</div>` : ''}${c.looksGD === false && c.nonGd?.[0] ? `<div class="rev-why">Biggest non-GTag: ${esc(c.nonGd[0])}</div>` : ''}</div>
       <div class="rev-sets"><select data-f="type" aria-label="Type"><option value="regular"${c.type !== 'shorts' ? ' selected' : ''}>Longform</option><option value="shorts"${c.type === 'shorts' ? ' selected' : ''}>Shorts</option></select>
-        <input data-f="language" list="lang-list" value="${esc(c.language || 'English')}" aria-label="Language">${uplSelect('auto')}</div></div>`;
+        <input data-f="language" list="lang-list" value="${esc(c.language || 'English')}" aria-label="Language">${uplSelect(c.uploading === 'no' ? 'no' : 'auto')}</div></div>`;
   }).join('');
   const pend = rev.pending.map((p) => `<div class="rev-change"><span class="what">${p.url ? typed(p.url) : '<span>(no link in it)</span>'}${p.note ? ` · “${esc(p.note)}”` : ''}</span><span class="day">${timeAgo(p.at)}</span><button class="btn sm" type="button" data-del-sugg="${esc(p.name)}">Dismiss</button></div>`).join('');
   const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
@@ -552,7 +679,7 @@ async function reviewDismiss() {
   ownerSay(`✓ Dismissed ${keys.length}`, 'ok');
   renderReview();
 }
-// Dismissed channels never come back from the search. Saved in tracker/data → reviewDismissed. → true when saved
+// Dismissed channels never come back from the search. Saved in games/gorilla-tag → reviewDismissed. → true when saved
 async function addDismissed(keys) {
   const job = saveQueue.then(async () => {
     for (let again = 0; ; again++) {
@@ -632,7 +759,7 @@ async function deleteSuggestion(name) {
 
 /* ═══════════════ ADMIN: VISITORS WINDOW ═══════════════ */
 // A = the totals document, version = which copy of it, live = visits not added up yet, all = "Show all visits" was clicked,
-// out = visitors removed while the window is open (id -> their visits), so they can be put back
+// out = visitors removed since the page was opened (id -> their visits), so they can be put back
 const vis = { A: null, range: 30, day: 0, excl: new Set(), version: null, live: null, all: false, out: new Map(), said: null };
 const fmtTime = (sec) => { sec = Math.round(sec || 0); if (sec < 60) return sec + 's'; const m = Math.floor(sec / 60); if (m < 60) return m + 'm' + (sec % 60 && m < 10 ? ' ' + (sec % 60) + 's' : ''); const h = Math.floor(m / 60); return h + 'h' + (m % 60 ? ' ' + (m % 60) + 'm' : ''); };
 // Working out the Pacific day of a moment is slow (dates with a time zone), and there are thousands of visits.
@@ -698,10 +825,12 @@ async function removeVisitor(id, out) {
   vis.said = !ok ? ["Couldn't save that, so nothing changed. Try again.", 'err'] : [out ? `✓ Removed ${who} (${n} visit${n === 1 ? '' : 's'}).` : `✓ ${who} is back`, 'ok'];
   const line = $('#vis-said'); if (line) [line.textContent, line.className] = vis.said;
 }
-// Visitors who came straight here, were gone within 20 seconds and opened nothing, every time: nearly always robots
+// Visitors who came straight here, were gone within 20 seconds and opened nothing, every time: nearly always robots.
+// A visit that had only just begun when this was counted says nothing yet: that person can still be reading.
 function quickVisitors(A) {
+  const settled = Date.parse(A.updatedAt) - 10 * 60e3;
   const by = new Map(); for (const r of Object.values(A.raw || {})) by.set(r[0], [...(by.get(r[0]) || []), r]);
-  const quick = ([, , sec, , , x]) => !!x && x.r === 'direct' && sec < 20 && !x.co && !x.se && !(x.tb & (x.tb - 1));
+  const quick = ([, t, sec, , , x]) => t <= settled && !!x && x.r === 'direct' && sec < 20 && !x.co && !x.se && !(x.tb & (x.tb - 1));
   return [...by].filter(([id, rows]) => !A.visitors?.[id] && rows.every(quick)).map(([id]) => id);
 }
 async function removeQuick() {
@@ -716,7 +845,7 @@ async function removeQuick() {
 async function openVisitors() {
   if (!requireOwner()) return;
   $('#dlg-visitors').showModal();
-  vis.all = false; vis.out.clear(); vis.said = null;
+  vis.all = false; vis.said = null;
   if (vis.A) renderVisitors(); else $('#vis-body').innerHTML = '<div class="chart-msg" style="position:static;padding:30px">Loading…</div>';
   if (!vis.A || Date.now() - visAnalyticsAt >= 60e3) {
     try { await loadVisitors(); if ($('#dlg-visitors').open) renderVisitors(); }
@@ -1067,7 +1196,7 @@ function showAllVisits() {
 /* ═══════════════ ADMIN: EDIT ═══════════════ */
 // The boxes in the edit window, and what they set
 const EDIT_BOXES = [[['#e-name', '#e-lock'], ['name', 'nameLocked']], [['#e-url'], ['url']], [['#e-type'], ['type']],
-  [['#e-upl'], ['uploading', 'uploadingMode']], [['#e-lang'], ['language']], [['#e-subs'], ['subscribers']]];
+  [['#e-upl'], ['uploading', 'uploadingMode']], [['#e-lang'], ['language']]];
 const editValue = (box) => ($(box).type === 'checkbox' ? $(box).checked : $(box).value);
 let editStart = {}, editWas = {};                             // what was in them, and the creator itself, when the window opened
 const editTyped = (boxes) => boxes.some((b) => editValue(b) !== editStart[b]);
@@ -1113,7 +1242,6 @@ async function saveEdit() {
   if (!canChange()) return;
   const name = $('#e-name').value.trim();
   if (!name) { $('#e-name').focus(); return; }
-  const subsRaw = $('#e-subs').value;
   const upl = $('#e-upl').value;
   const cur = state.editId != null ? edited() : null;
   if (state.editId != null && !cur) { ownerSay("This creator isn't on the list any more, so there's nothing to change.", 'err'); return; }
@@ -1124,7 +1252,6 @@ async function saveEdit() {
     uploading: upl === 'auto' ? autoUploadingFor(cur) : upl,
     uploadingMode: upl === 'auto' ? 'auto' : 'manual',
     language: $('#e-lang').value.trim() || 'English',
-    subscribers: subsRaw === '' ? null : Math.round(Number(subsRaw)),
   };
   if (cur) {
     fields.nameLocked = $('#e-lock').checked;
@@ -1144,7 +1271,7 @@ async function saveEdit() {
   } else {
     if (state.creators.some((c) => c.name.toLowerCase() === name.toLowerCase()) && !confirm(`There's already a creator called "${name}". Add another anyway?`)) return;
     const id = Math.max(0, ...state.creators.map((c) => c.id || 0)) + 1;
-    target = { id, ...fields, totalViews: null, avatar: null, fetchedAt: null, channelId: '' };
+    target = { id, ...fields, subscribers: null, totalViews: null, avatar: null, fetchedAt: null, channelId: '' };
     state.creators.push(target);
   }
   $('#dlg-edit').close();
@@ -1187,7 +1314,7 @@ async function ytGet(path) {
   for (let again = 0; ; again++) {
     let key, res, j;
     try { key = ytKey(); } catch (e) { throw Object.assign(e, { stop: true }); }
-    try { res = await fetch(`${YT}/${path}&key=${key}`); j = await res.json(); }
+    try { res = await fetch(`${YT}/${path}&key=${key}`, { signal: AbortSignal.timeout?.(20e3) }); j = await res.json(); }
     catch (e) { if (again) throw new Error("couldn't reach YouTube"); await sleep(800); continue; }
     if (!j.error) return j;
     if (res.status >= 500 && !again) { await sleep(800); continue; }
@@ -1207,11 +1334,21 @@ async function channelIdFor(c) {
   if (c.url !== url) return channelIdFor(c);                 // the link was changed while YouTube was looking this one up
   return (c.channelId = j.items?.[0]?.id || '') || null;
 }
-// all = part of the full fetch: it can be stopped and moves the bar
-async function statsFor(ids, all = false) {
+// skipped = part of the full fetch: it can be stopped, moves the bar, and leaves out a group of 50 that YouTube didn't answer
+// for (their ids go in here, with the reason as .why). Three of those in a row: there's no point in going on (.end).
+async function statsFor(ids, skipped = null) {
   const out = {};
-  for (let i = 0; i < ids.length && !(all && state.stopFetch); i += 50) {
-    const j = await ytGet(`channels?part=statistics,snippet&maxResults=50&id=${ids.slice(i, i + 50).join(',')}`);
+  let row = 0;
+  for (let i = 0; i < ids.length && !(skipped && state.stopFetch); i += 50) {
+    let j;
+    try { j = await ytGet(`channels?part=statistics,snippet&maxResults=50&id=${ids.slice(i, i + 50).join(',')}`); row = 0; }
+    catch (e) {
+      if (!skipped || e.stop) throw e;
+      skipped.why = e; skipped.end = ++row === 3;
+      skipped.push(...ids.slice(i, skipped.end ? undefined : i + 50));
+      if (skipped.end) break;
+      j = {};
+    }
     for (const it of j.items || []) {
       // (a channel can hide its subscriber count, and YouTube then says 0: the last known number stays)
       const subs = it.statistics?.hiddenSubscriberCount ? NaN : parseInt(it.statistics?.subscriberCount), views = parseInt(it.statistics?.viewCount);
@@ -1223,7 +1360,7 @@ async function statsFor(ids, all = false) {
         avatar: it.snippet?.thumbnails?.medium?.url || it.snippet?.thumbnails?.default?.url || null,
       };
     }
-    if (all) fetchProgress(`Fetching stats… ${Math.min(i + 50, ids.length)} / ${ids.length}`, 0.3 + 0.2 * Math.min(1, (i + 50) / ids.length));
+    if (skipped) fetchProgress(`Fetching stats… ${Math.min(i + 50, ids.length)} / ${ids.length}`, 0.3 + 0.2 * Math.min(1, (i + 50) / ids.length));
   }
   return out;
 }
@@ -1231,7 +1368,7 @@ async function statsFor(ids, all = false) {
 async function recentUploads(channelId, now) {
   const cutoff = now - 28 * 86400000;
   const times = [];
-  let pageToken = '', capped = false;
+  let pageToken = '', capped = false, last = 0;
   for (let page = 0; page < RECENT_PAGES; page++) {
     let j;
     try { j = await ytGet(`playlistItems?part=contentDetails&maxResults=50&playlistId=UU${channelId.slice(2)}${pageToken ? '&pageToken=' + pageToken : ''}`); }
@@ -1240,6 +1377,7 @@ async function recentUploads(channelId, now) {
     for (const it of items) {
       const t = Date.parse(it.contentDetails?.videoPublishedAt);
       if (!isNaN(t) && t >= cutoff) times.push(t);
+      if (t > last) last = t;
     }
     const oldest = Date.parse(items[items.length - 1]?.contentDetails?.videoPublishedAt);
     if (!j.nextPageToken || isNaN(oldest) || oldest < cutoff) break;
@@ -1247,7 +1385,8 @@ async function recentUploads(channelId, now) {
     if (page === RECENT_PAGES - 1) capped = true;
   }
   const within = (days) => times.filter((t) => t >= now - days * 86400000).length;
-  return { uploads1d: within(1), uploads7d: within(7), uploads28d: within(28), uploadsCapped: capped };
+  // (no dates at all: the last upload that's known stays)
+  return { uploads1d: within(1), uploads7d: within(7), uploads28d: within(28), uploadsCapped: capped, ...(last ? { lastUploadAt: last } : {}) };
 }
 // Growth is computed nightly from history by the GitHub Action; a manual fetch only refreshes the numbers.
 function applyStats(c, s, now) {
@@ -1270,24 +1409,29 @@ async function fetchAll() {
   clearTimeout(fetchHide);
   $('#fetch-btn').disabled = true;
   $('#fetch-bar').classList.add('show');
+  $('#fetch-stop').textContent = 'Stop';
+  $('#fetch-msg').setAttribute('aria-busy', 'true');         // (a screen reader only gets the result, not every step)
   setFetch('Starting…', 0);
+  let bad = true;                                            // something went wrong: then the result stays until it's closed
   try {
     ytKey();                                                 // no key yet: ask once, now
     let problem = null;                                      // no point in going on (see ytGet)
+    let noId = 0, noUploads = 0, row = 0;                    // questions YouTube didn't answer (row = one after another)
     const need = state.creators.filter((c) => !c.channelId && parseUrl(c.url));
     for (let i = 0; i < need.length && !state.stopFetch; i += 10) {
-      await Promise.all(need.slice(i, i + 10).map((c) => channelIdFor(c).catch((e) => { if (e.stop) problem = e; })));
+      await Promise.all(need.slice(i, i + 10).map((c) => channelIdFor(c).catch((e) => { if (e.stop) problem = e; else noId++; })));
       if (problem) throw problem;
       fetchProgress(`Looking up channel IDs… ${Math.min(i + 10, need.length)} / ${need.length}`, 0.3 * Math.min(1, (i + 10) / need.length));
       await sleep(120);
     }
     const ids = [...new Set(state.creators.map((c) => c.channelId).filter(Boolean))];
-    const stats = await statsFor(ids, true);
+    const skipped = [], stats = await statsFor(ids, skipped);
+    if (skipped.end) problem = skipped.why;
     const now = Date.now();
     const statIds = Object.keys(stats);
     for (let i = 0; i < statIds.length && !state.stopFetch && !problem; i += 10) {
       await Promise.all(statIds.slice(i, i + 10).map(async (id) => {
-        try { stats[id].recent = await recentUploads(id, now); } catch (e) { if (e.stop) problem = e; }
+        try { stats[id].recent = await recentUploads(id, now); row = 0; } catch (e) { noUploads++; if (e.stop || ++row >= 30) problem = e; }
       }));
       fetchProgress(`Counting recent uploads… ${Math.min(i + 10, statIds.length)} / ${statIds.length}`, 0.5 + 0.45 * Math.min(1, (i + 10) / statIds.length));
     }
@@ -1295,26 +1439,32 @@ async function fetchAll() {
     const stopped = state.stopFetch;
     for (const c of state.creators) if (c.channelId && stats[c.channelId]) { applyStats(c, stats[c.channelId], now); ok++; }
     if (ok) {
-      if (!stopped) state.updatedAt = new Date().toISOString();     // "Updated … ago" is about the whole list, so not after half of it
+      if (!stopped && !skipped.length) state.updatedAt = new Date().toISOString();     // "Updated … ago" is about the whole list, so not after half of it
       afterDataChange();
       saved = await ownerSave();
     }
-    const missing = state.creators.length - ok;
-    setFetch(!saved ? `Fetched ${ok} channels, but they couldn't be saved.`
+    if (!ok && skipped.length) throw skipped.why;
+    const out = new Set(skipped), noStats = noId + state.creators.filter((c) => out.has(c.channelId)).length, missing = state.creators.length - ok - noStats;
+    const noAnswer = [noStats && plural(noStats, 'channel'), noUploads && `the recent uploads of ${plural(noUploads, 'channel')}`].filter(Boolean).join(' and ');
+    bad = !saved || (!stopped && !!(problem || noAnswer));
+    const text = !saved ? `Fetched ${ok} channels, but they couldn't be saved.`
       : stopped ? `Stopped. Saved ${ok} channels.`
-      : problem ? `Updated ${ok} channels, but not all their recent uploads: ${problem.message}.`
-      : `Done. Updated ${ok} channels${missing ? `, ${missing} not found` : ''}.`, 1);
+      : `${bad ? '' : 'Done. '}Updated ${ok} channels${missing > 0 ? `, ${missing} not found` : ''}.${noAnswer ? ` YouTube didn't answer for ${noAnswer}.` : ''}${problem ? ` Not everything was fetched: ${problem.message}.` : ''}`;
+    setFetch(text, 1);
+    toast(text, bad ? 'err' : 'ok');
   } catch (e) {
     setFetch('Fetch failed: ' + e.message, 1);
     toast('Fetch failed: ' + e.message, 'err');
   } finally {
     state.fetching = false; state.stopFetch = false;
     $('#fetch-btn').disabled = false;
-    fetchHide = setTimeout(() => $('#fetch-bar').classList.remove('show'), 4000);
+    $('#fetch-msg').removeAttribute('aria-busy');
+    if (bad) $('#fetch-stop').textContent = 'Close';
+    else fetchHide = setTimeout(() => $('#fetch-bar').classList.remove('show'), 4000);
   }
 }
 function stopFetching() {
-  if (!state.fetching) return;
+  if (!state.fetching) { $('#fetch-bar').classList.remove('show'); return; }       // ("Close")
   state.stopFetch = true;
   setFetch('Stopping…', 1);
 }
@@ -1355,12 +1505,25 @@ async function nullify(kind, id) {
   const field = kind === 'subs' ? 'subGrowth' : 'viewGrowth';
   const today = pacificDay(Date.now());
   if (list.every((c) => c[`${field}ResetDay`] === today && [1, 7, 28].every((w) => c[`${field}${w}d`] == null))) return;     // done already (a second click)
+  const keys = [`${field}ResetDay`, ...[1, 7, 28].map((w) => `${field}${w}d`)], was = list.map((c) => [c, keys.map((k) => c[k])]);
   for (const c of list) {
     for (const w of [1, 7, 28]) c[`${field}${w}d`] = null;
     c[`${field}ResetDay`] = today;
   }
   afterDataChange();
-  await ownerSave();
+  const saved = await ownerSave(), what = `${kind === 'subs' ? 'Sub' : 'View'} growth of ${id == null ? 'all creators' : list[0].name}`;
+  const said = toast(`${what} ${saved ? 'is reset.' : "is reset on this page, but that isn't saved yet."}`, saved ? 'ok' : '', 20e3);
+  said.append(Object.assign(document.createElement('button'), { type: 'button', className: 'btn sm', textContent: 'Undo', onclick: (e) => whileBusy(e.currentTarget, async () => { if (await undoNullify(was, keys, today, what)) said.remove(); }) }));
+}
+// Puts the numbers and the reset day back as they were (was = [creator, their values]). → false when it can't be done right now
+async function undoNullify(was, keys, today, what) {
+  if (!canChange()) return false;
+  const back = was.filter(([c]) => state.creators.includes(c) && c[keys[0]] === today);
+  if (!back.length) { toast("That can't be undone any more: the list was loaded again since.", 'err'); return true; }
+  for (const [c, values] of back) keys.forEach((k, i) => { if (values[i] === undefined) delete c[k]; else c[k] = values[i]; });
+  afterDataChange();
+  if (await ownerSave()) toast(`${what} is back as it was.`, 'ok');
+  return true;
 }
 
 /* ═══════════════ ADMIN: RAW JSON ═══════════════ */
@@ -1386,6 +1549,11 @@ async function applyJson() {
     if (list.some((c) => !c || typeof c.name !== 'string' || !c.name.trim())) throw new Error('every creator needs a name');
     const odd = list.find((c) => ['url', 'type', 'uploading', 'language'].some((k) => c[k] != null && typeof c[k] !== 'string'));
     if (odd) throw new Error(`${odd.name}: url, type, uploading and language have to be text`);     // (a number there would break the page for everyone)
+    // (a field that isn't there is fine)
+    for (const [k, words] of [['type', ['regular', 'shorts']], ['uploading', ['yes', 'rare', 'no']]]) {
+      const c = list.find((x) => x[k] != null && !words.includes(x[k]));
+      if (c) throw new Error(`${c.name}: ${k} has to be ${words.map((w) => `"${w}"`).join(' or ')}, not "${c[k]}"`);
+    }
   } catch (e) {
     ownerSay('✗ ' + e.message, 'err'); return;
   }
@@ -1393,7 +1561,10 @@ async function applyJson() {
   // another tracker's list in this window would replace this one (it has happened)
   const here = new Set(old.flatMap((c) => [c.channelId, chKey(c.url)]).filter(Boolean)), shared = list.filter((c) => here.has(c.channelId) || here.has(chKey(c.url))).length;
   if (before > 50 && shared < Math.min(before, list.length) / 2 && !confirm(`Only ${shared} of these ${list.length} creators are on this tracker. This looks like the list of another site, and it would replace this one. Continue anyway?`)) return;
-  if (list.length < before * 0.9 && !confirm(`This replaces ${before} creators with ${list.length}. That removes ${before - list.length}. Continue?`)) return;
+  // an older file quietly takes away everybody who was added since
+  const same = pairUp(list, old, nameAndNumber), stay = new Set(same.values()), removed = old.filter((c) => !stay.has(c));
+  const changed = [...same].filter(([c, o]) => changedKeys(dbClean(c), dbClean(o)).length).length;
+  if (removed.length && !confirm(`This adds ${plural(list.length - same.size, 'creator')}, removes ${removed.length.toLocaleString()} (${someNames(removed, 10)}) and changes ${changed.toLocaleString()}. Continue?`)) return;
   let next = Math.max(0, ...list.map((c) => (Number.isInteger(c.id) ? c.id : 0))) + 1;
   const seen = new Set();
   state.creators = list.map((c) => {
@@ -1439,7 +1610,13 @@ function wireOwner() {
   on('#json-copy', 'click', async () => { if (await copyText($('#json').value)) ownerSay('✓ Copied', 'ok'); else ownerSay("Couldn't copy. Click in the text, then press Ctrl+A and Ctrl+C.", 'err'); });
   // A click next to a window closes it (app.js), but not when that would throw away something you typed.
   // (capture = this runs before the listener in app.js)
-  const keepOpen = (sel, changed, text) => $(sel).addEventListener('click', (e) => { if (clickedBeside(e.currentTarget, e) && changed()) { e.stopImmediatePropagation(); ownerSay(text); } }, true);
+  // Escape is the same ("cancel"; the browser doesn't ask that for a second Escape in a row, so the key itself is caught too)
+  const keepOpen = (sel, changed, text) => {
+    const d = $(sel), stay = (e) => { if (changed()) { e.preventDefault(); e.stopImmediatePropagation(); ownerSay(text); } };
+    d.addEventListener('click', (e) => { if (clickedBeside(d, e)) stay(e); }, true);
+    d.addEventListener('cancel', (e) => { if (e.target === d) stay(e); });
+    d.addEventListener('keydown', (e) => { if (e.key === 'Escape') stay(e); });
+  };
   keepOpen('#dlg-edit', () => EDIT_BOXES.some(([boxes]) => editTyped(boxes)), 'Not saved yet. Press Save, or Cancel to drop it.');
   keepOpen('#dlg-manage', () => $('#json').value !== jsonStart, 'Not saved yet. Press Apply, or ✕ to drop it.');
   // visitors

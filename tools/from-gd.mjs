@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), FROM = path.resolve(process.argv[2] || path.join(HERE, '../gd-tracker-repo'));
-const VERSION = '1.0.7';           // the ?v= behind the site's own files: raise it with every change to css/ or js/
+const VERSION = '1.0.8';           // the ?v= behind the site's own files: raise it with every change to css/ or js/
 const read = (f) => fs.readFileSync(path.join(FROM, f), 'utf8').replace(/\r\n/g, '\n');
 const mine = (f) => { try { return fs.readFileSync(path.join(HERE, f), 'utf8').replace(/\r\n/g, '\n'); } catch { return ''; } };
 
@@ -32,6 +32,8 @@ const GTag = new RegExp([
 ].join('|'), 'i');
 // …and not in a video about one of the other VR games these channels play
 const OTHER_GAMES = /animal ?company|scary ?baboon|orion ?drift|blade ?(and|&|n) ?sorcery|bonelab|boneworks|beat ?saber|i am (a )?(cat|monkey|security)|big ?scary|\\byeeps\\b|vr ?chat|rec ?room|pavlov|contractors|job ?sim|capuchin|\\bpenguin ?paradise|ug ?vr|\\bfortnite\\b|minecraft|roblox|among ?us|geometry ?dash|steal a brainrot/i;
+// A title that names one of those games and not this one, whatever tags and hashtags come with it
+const aboutAnother = (title) => { const says = title.replace(/#[^\\s#]+/g, ' '); return OTHER_GAMES.test(says) && !STRONG_WORDS.test(says); };
 // "gtag" is also what Google calls its own tag for websites
 const GOOGLES_TAG = /tag ?manager|google ?(analytics|ads|tag)|gtag\\.js/i;`;
 const SEARCHES = `const SEARCHES = [
@@ -51,6 +53,7 @@ const TEXT = [
 // file → [[find, replace, how many times (1 when left out)], …], done before the changes above
 const FILES = {
   'index.html': [
+    [/(id="version-txt">)v[\d.]+/, (m, a) => `${a}v${/version: '([\d.]+)'/.exec(UPDATES)[1]}`],      // (js/app.js writes the same)
     ['for 2,000+ Geometry Dash YouTubers', 'for the biggest Geometry Dash YouTubers', 3],
     ['"alternateName":"GD YouTuber Tracker"', '"alternateName":["GTag YouTuber Tracker","GT YouTuber Tracker"]'],
     ['placeholder="e.g. RobTopGames"', 'placeholder="e.g. Gorilla Tag VR"'], ['placeholder="https://www.youtube.com/@RobTopGames"', 'placeholder="https://www.youtube.com/@_GorillaTagVR"'],
@@ -64,14 +67,16 @@ const FILES = {
     [/const UPDATES = \[\n[\s\S]*?\n\];/, () => UPDATES],
   ],
   'js/public.js': [['${FS_ROOT}/suggestions?', '${FS_URL}/suggestions?']],
-  'js/admin.js': [['const SUGGESTIONS = `${FS_ROOT}/suggestions`;', 'const SUGGESTIONS = `${FS_URL}/suggestions`;'],
+  'js/admin.js': [['Saved in tracker/data → reviewDismissed', 'Saved in games/gorilla-tag → reviewDismissed'], ['const SUGGESTIONS = `${FS_ROOT}/suggestions`;', 'const SUGGESTIONS = `${FS_URL}/suggestions`;'],
     ["'Gorilla Tag' : 'Geometry Dash'}: ${VIS_LAND", "'Gorilla Tag' : '{other-name}'}: ${VIS_LAND"], ["[['/gorilla-tag/', 'Gorilla Tag']]", "[['{other-path}', '{other-name}']]"]],
   'js/creator.js': [["['var(--accent)', 'var(--gold)', 'var(--rose)', 'var(--green)']", "['var(--accent)', 'var(--t-big)', 'var(--t-mega)', 'var(--green)']"]],
   'js/visits.js': [
     // one visitor count for all of channelranks.com; the first page says which game it was
     ['const x = { r: visitSource(), l: land,', "const x = { r: visitSource(), l: `gt ${land}`,"], ["|| 'creators');\n    let z", "|| 'creators');     // (at most 16 characters with the \"gt \" in front)\n    let z"],
   ],
-  'js/data.js': [      // the very first day, which the other tracker doesn't have any more
+  'js/data.js': [
+    ['Date.parse(`${day}T0${h}:00:00Z`)', 'Date.parse(`${day}T0${h}:35:00Z`)'],      // this site's update starts at 35 past (see the workflow below)
+    // the very first day, which the other tracker doesn't have any more
     ['It needs ${w} days of daily snapshots.', "It needs ${w === 1 ? 'two nights' : `${w} days`} of daily snapshots."],
     ["${overdue ? '' : `<span class=\"pn-meter\">", "${overdue || w === 1 ? '' : `<span class=\"pn-meter\">"],
     ['    <button class="btn sm" type="button" data-win-switch="1">Show 24h</button>`;', '    ${w === 1 ? \'\' : \'<button class="btn sm" type="button" data-win-switch="1">Show 24h</button>\'}`;'],
@@ -98,8 +103,9 @@ const FILES = {
     ["    title: v.snippet?.title || '', at:", "    about: (v.snippet?.description || '').slice(0, 600), title: v.snippet?.title || '', at:"],
     [/const nameGD = .*;/, () => "const nameGD = /gorilla|g[\\s_-]?tag|gilla|monke|\\bgt\\b|gt$/i.test(ch.title) || /gorilla|gtag|gilla|monke|gt$/i.test(ch.handle || '') || /gorilla\\s*tag|\\bg\\s?tag\\b|\\bgilla\\b/i.test(ch.description || '');"],
     ['GD_STRONG.test(v.text)).length', 'STRONG_WORDS.test(v.text)).length'],
-    ['v.gd = GD_STRONG.test(v.text) || (weakOk && GD.test(v.text));', 'v.gd = !GOOGLES_TAG.test(v.text) && (STRONG_WORDS.test(v.text) || (!OTHER_GAMES.test(v.text) && (STRONG_WORDS.test(v.about) || (weakOk && GD.test(v.text)))));'],
+    ['v.gd = GD_STRONG.test(v.text) || (weakOk && GD.test(v.text));', 'v.gd = !GOOGLES_TAG.test(v.text) && !aboutAnother(v.title) && (STRONG_WORDS.test(v.text) || (!OTHER_GAMES.test(v.text) && (STRONG_WORDS.test(v.about) || (weakOk && GD.test(v.text)))));'],
     [/const SEARCHES = \[\n[\s\S]*?\n\];/, () => SEARCHES],
+    ['    .filter((x) => x.meta.source === \'visitor\' || (parseInt(x.it.statistics?.subscriberCount) || 0) >= MIN_SUBS)\n', '    .filter((x) => x.meta.source === \'visitor\' || (parseInt(x.it.statistics?.subscriberCount) || 0) >= MIN_SUBS)\n    .filter((x) => x.meta.source === \'visitor\' || keep.get(x.id)?.looksGD !== false)     // a close call from the import had a longer look there: it waits for the owner\n'],
     ['videos: vids.length, gdViews,', 'videos: vids.length, last: vids[0]?.at || 0, gdViews,'],
     ['`${ROOT}/tracker/data`', '`${ROOT}/games/gorilla-tag`'], ['stored in tracker/data', 'stored in games/gorilla-tag'], ['const SUGGESTIONS = `${ROOT}/suggestions`;', 'const SUGGESTIONS = `${ROOT}/games/gorilla-tag/suggestions`;'], ['(Firestore collection `suggestions`)', '(Firestore collection `games/gorilla-tag/suggestions`)'],
     ['async function checkChannel(ch, now) {', 'export async function checkChannel(ch, now, pages = 1) {'], ['// One channel: last 50 uploads (titles,', '// One channel: last 50 uploads, or more with more pages (titles,'],
@@ -139,8 +145,9 @@ const FILES = {
 };
 // {other-name} and {other-path} in the changes above: the other game itself, put in at the very end, after the check for leftovers
 const OTHER = [['{other-name}', 'Geometry Dash'], ['{other-path}', '/geometry-dash/'], ['{other-list}', 'most-subscribed-geometry-dash-youtubers'], ['{other-es}', 'es/youtubers-de-geometry-dash'], ['{other-watch}', 'geometry-dash-youtubers-to-watch']];
-// allowed to mention the other game: where a visitor came from, and the list of other games
-const LEFTOVER = /[Gg]eometry|\bGD\b|[Rr]ob[Tt]op|\bgd-(?!theme|vid|owner|excl|notrack|visit|vbasic|yt-tracker|tracker-ytkey)/, FINE = /gdbrowser|OTHER_GAMES/;
+// allowed to mention the other game: where a visitor came from, and the list of other games. (The list and the suggestions of the other
+// tracker are never allowed.)
+const LEFTOVER = /[Gg]eometry|tracker\/data\b|\$\{(FS_)?ROOT\}\/suggestions|\bGD\b|[Rr]ob[Tt]op|\bgd-(?!theme|vid|owner|excl|notrack|visit|vbasic|yt-tracker|tracker-ytkey)/, FINE = /gdbrowser|OTHER_GAMES/;
 
 // ── Do it ─────────────────────────────────────────────────
 const inner = (html, id) => {          // [from, to] of what's inside the element with this id

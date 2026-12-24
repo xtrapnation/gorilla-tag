@@ -117,6 +117,8 @@ const GTag = new RegExp([
 ].join('|'), 'i');
 // …and not in a video about one of the other VR games these channels play
 const OTHER_GAMES = /animal ?company|scary ?baboon|orion ?drift|blade ?(and|&|n) ?sorcery|bonelab|boneworks|beat ?saber|i am (a )?(cat|monkey|security)|big ?scary|\byeeps\b|vr ?chat|rec ?room|pavlov|contractors|job ?sim|capuchin|\bpenguin ?paradise|ug ?vr|\bfortnite\b|minecraft|roblox|among ?us|geometry ?dash|steal a brainrot/i;
+// A title that names one of those games and not this one, whatever tags and hashtags come with it
+const aboutAnother = (title) => { const says = title.replace(/#[^\s#]+/g, ' '); return OTHER_GAMES.test(says) && !STRONG_WORDS.test(says); };
 // "gtag" is also what Google calls its own tag for websites
 const GOOGLES_TAG = /tag ?manager|google ?(analytics|ads|tag)|gtag\.js/i;
 const LANG_NAMES = { en: 'English', es: 'Spanish', pt: 'Portuguese', fr: 'French', de: 'German', it: 'Italian', pl: 'Polish', ru: 'Russian', uk: 'Ukrainian', ko: 'Korean', ja: 'Japanese', vi: 'Vietnamese', id: 'Indonesian', tr: 'Turkish', nl: 'Dutch', cs: 'Czech', th: 'Thai', ar: 'Arabic', zh: 'Chinese', fil: 'Filipino', tl: 'Filipino', hi: 'Hindi', ro: 'Romanian', hu: 'Hungarian', fi: 'Finnish', iw: 'Hebrew', he: 'Hebrew' };
@@ -163,7 +165,7 @@ export async function checkChannel(ch, now, pages = 1) {
   const nameGD = /gorilla|g[\s_-]?tag|gilla|monke|\bgt\b|gt$/i.test(ch.title) || /gorilla|gtag|gilla|monke|gt$/i.test(ch.handle || '') || /gorilla\s*tag|\bg\s?tag\b|\bgilla\b/i.test(ch.description || '');
   const strong = vids.filter((v) => STRONG_WORDS.test(v.text)).length / vids.length;
   const weakOk = nameGD || strong >= 0.2;
-  for (const v of vids) v.gd = !GOOGLES_TAG.test(v.text) && (STRONG_WORDS.test(v.text) || (!OTHER_GAMES.test(v.text) && (STRONG_WORDS.test(v.about) || (weakOk && GTag.test(v.text)))));
+  for (const v of vids) v.gd = !GOOGLES_TAG.test(v.text) && !aboutAnother(v.title) && (STRONG_WORDS.test(v.text) || (!OTHER_GAMES.test(v.text) && (STRONG_WORDS.test(v.about) || (weakOk && GTag.test(v.text)))));
   const upShare = vids.filter((v) => v.gd).length / vids.length;
   // where the views come from, with each video capped at 3× the median so one viral video can't decide it
   const med = [...vids].map((v) => v.views).sort((a, b) => a - b)[Math.floor(vids.length / 2)] || 1;
@@ -296,6 +298,7 @@ async function main() {
     .map((id) => ({ id, it: info.get(id), meta: toCheck.get(id) }))
     .filter((x) => x.it && !(x.it.statistics?.hiddenSubscriberCount))
     .filter((x) => x.meta.source === 'visitor' || (parseInt(x.it.statistics?.subscriberCount) || 0) >= MIN_SUBS)
+    .filter((x) => x.meta.source === 'visitor' || keep.get(x.id)?.looksGD !== false)     // a close call from the import had a longer look there: it waits for the owner
     .sort((a, b) => suggested(b) - suggested(a) || (suggested(a) && Date.parse(a.meta.foundAt) - Date.parse(b.meta.foundAt))
       || (b.meta.source === 'visitor') - (a.meta.source === 'visitor') || (parseInt(b.it.statistics.subscriberCount) || 0) - (parseInt(a.it.statistics.subscriberCount) || 0))
     .slice(0, MAX_CHECKS);
