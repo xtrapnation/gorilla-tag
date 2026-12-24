@@ -26,6 +26,7 @@
 //   FS_DOC                    document path           (default games/gorilla-tag)
 //   BACKUP_PATH               where to write a JSON copy of the result (optional)
 //   SITE_HTML                 the site's index.html; its top 100 and links to the lists are rewritten, and data/, v/ and c/ are made next to it (optional)
+//   ALLOW_REMOVAL=1           go on although over 10% of last night's channels are no longer on the list
 //   DRY_RUN=1                 fetch + compute, but don't write to Firestore
 
 import crypto from 'node:crypto';
@@ -82,8 +83,9 @@ const strVal = (s) => ({ stringValue: s ?? '' });
 const AV_HOST = 'https://yt3.ggpht.com/', AV_TAIL = '-c-k-c0x00ffffff-no-rj';
 const packAvatar = (u) => { const m = /^https:\/\/yt3\.(?:ggpht|googleusercontent)\.com\/([^=?#]+)=s\d+-c-k-c0x00ffffff-no-rj$/.exec(u || ''); return m ? m[1] : u; };
 const avatarUrl = (u) => (!u ? '' : /^https?:/.test(u) ? u : AV_HOST + u + '=s240' + AV_TAIL);
-// Fields no longer used (growth comes from the history file now).
-const DEAD_FIELDS = ['prevSubscribers', 'prevTotalViews', 'prevFetchedAt', 'growth30', 'views30'];
+// Fields that don't belong in the database: ones no longer used (growth comes from the history file now), and the current
+// @handle, which is only in data/creators.json.
+const DEAD_FIELDS = ['handle', 'prevSubscribers', 'prevTotalViews', 'prevFetchedAt', 'growth30', 'views30'];
 // Stats: kept in the nightly backup file, not in Firestore (see the top of this file)
 const STAT_KEYS = ['subscribers', 'totalViews', 'videoCount', 'fetchedAt', 'uploads1d', 'uploads7d', 'uploads28d', 'uploadsCapped',
   'uploads120d', 'lastUploadAt', 'medianViews', 'medianOf', 'uploadWeeks', 'goneSince', 'goneChecks', 'addedAt', 'subGrowth1d', 'subGrowth7d', 'subGrowth28d', 'viewGrowth1d', 'viewGrowth7d', 'viewGrowth28d'];
@@ -329,6 +331,8 @@ async function videoDetails(ids) {
     }
     await sleep(80);
   }
+  // (a few can be gone, but not most of them. With only a handful that does happen)
+  if (ids.length >= 20 && out.length < ids.length / 2) throw new Error(`YouTube only gave ${out.length} of ${ids.length} videos`);
   return out;
 }
 
@@ -367,15 +371,17 @@ function loadHistory(file, backupPath) {
 // Neither is real growth. Going through the daily history for one channel:
 //  • a drop day counts as a typical day for that channel (the median of its normal days), and the views
 //    taken away are remembered;
-//  • a big one-day jump (3× a typical day and 10K+) has the remembered views taken off it first;
+//  • a big one-day jump (3× a typical day and 10K+) has the remembered views taken off it first, but never the views
+//    its recent videos got that day (videoGain): those are real;
 //  • a very big one-day jump (8× typical, 50K+) on a day with no upload in the 4 days before, that falls back
-//    the next day, is videos being made public again: only a typical day counts.
+//    the next day, is videos being made public again: only a typical day counts (or what its recent videos got).
 // A video going viral ramps up over several days, so it isn't caught by the last rule.
 // before = what this returned last night. The history only goes back 35 days. Corrections from before that are kept as they
 // are (the weekly part of the graphs and the 28 days before the last 28 need them), and a day on which videos came back
 // stays corrected when the day they were hidden is too long ago to see.
+// gained = { day: views the recent videos got }, where that's known.
 // Returns { day: [shownGain, rawGain, kind] } for the days that were changed.
-function viewFixes(days, vals, uploadDays, knownSince, before = {}) {
+function viewFixes(days, vals, uploadDays, knownSince, before = {}, gained = {}) {
   const raw = [];
   for (let k = 1; k < days.length; k++) {
     const a = vals[k - 1], b = vals[k];
@@ -393,18 +399,29 @@ function viewFixes(days, vals, uploadDays, knownSince, before = {}) {
     const day = days[k + 1];
     if (g < 0) { hidden += med - g; fixes[day] = [med, g, 'drop']; return; }
     if (g <= Math.max(3 * med, 10000)) return;
-    let back = Math.min(g - med, hidden), kind = 'back';
+    const most = Math.max(0, g - Math.max(med, gained[day] || 0));     // (what can be videos made public again)
+    let back = Math.min(most, hidden), kind = 'back';
     const next = raw[k + 1], was = before[day];
     const quiet = day > knownSince ? ![0, 1, 2, 3, 4].some((n) => uploadDays.has(shiftDay(day, n))) : was?.[2] === 'relist';
-    if (quiet && g > Math.max(8 * med, 50000) && next != null && next < 3 * med + 1000) { back = g - med; kind = 'relist'; }
+    if (quiet && g > Math.max(8 * med, 50000) && next != null && next < 3 * med + 1000) { back = most; kind = 'relist'; }
     else if (was?.[2] === 'back') {
-      const more = Math.max(0, Math.min(g - med, was[1] - was[0], back + older) - back);
+      const more = Math.max(0, Math.min(most, was[1] - was[0], back + older) - back);
       back += more; older -= more;
     }
     if (back > 0) { hidden = Math.max(0, hidden - back); fixes[day] = [g - back, g, kind]; }
   });
   return fixes;
 }
+
+// The views a channel's recent videos got since last night. videos: tonight's · old: last night's v/<channel id>.json.
+// One that came out since then counts in full. An older one that wasn't there last night was made public again: not counted.
+function videoGain(videos, old, today) {
+  if (!videos || !Array.isArray(old?.videos) || !old.videosAt || pacificDay(old.videosAt) !== shiftDay(today, 1)) return 0;
+  const was = new Map(old.videos.map((v) => [v[0], v[3]]));
+  return Math.max(0, [...new Map(videos.map((v) => [v.v, v])).values()].reduce((sum, v) => sum + (was.has(v.v) ? v.views - was.get(v.v) : v.at > old.videosAt ? v.views : 0), 0));
+}
+// The same for three channels from before this was kept, worked out from the older v/ files (no longer needed from February 2027)
+const PAST_GAINS = {};
 
 // Snapshot from exactly N days ago, or the closest one up to 3 days older than that.
 function snapshotFor(history, today, n) {
@@ -565,21 +582,26 @@ async function main() {
   const BACKUP_PATH = process.env.BACKUP_PATH || '';
   const dir = BACKUP_PATH ? path.dirname(BACKUP_PATH) : 'backups';
 
-  // 1. The current document (raw Firestore format, so untouched settings round-trip exactly)
+  // 1. Last night's stats (Firestore only holds settings, plus stats for creators added since then)
+  const prev = readJson(BACKUP_PATH, { creators: [] });
+  const prevByCh = new Map(), prevById = new Map();
+  for (const c of prev.creators || []) { if (c.channelId) prevByCh.set(c.channelId, c); if (Number.isInteger(c.id)) prevById.set(c.id, c); }
+
+  // 1b. The current document (raw Firestore format, so untouched settings round-trip exactly)
   const readList = async () => {
     const res = await steadyFetch(FS_URL, { headers: authHeader });
     if (!res.ok) throw new Error(`Firestore read failed: HTTP ${res.status}`);
     const doc = await res.json(), list = doc.fields?.creators?.arrayValue?.values || [];
     if (list.length < MIN_CREATORS) throw new Error(`Only ${list.length} creators in ${DOC} — refusing to write. Check the database.`);
+    // a list that lost many of last night's channels is more likely damaged than meant that way
+    const here = new Set(list.map((v) => v.mapValue?.fields?.channelId?.stringValue)), kept = [...prevByCh.keys()].filter((id) => here.has(id)).length;
+    if (kept < prevByCh.size * 0.9 && process.env.ALLOW_REMOVAL !== '1') {
+      throw new Error(`Only ${kept} of last night's ${prevByCh.size} channels are still in ${DOC} — refusing to write. Check the database. If they were removed on purpose: Actions tab, "Run workflow", tick "Many creators were removed on purpose".`);
+    }
     console.log(`Read ${list.length} creators from ${DOC} (updateTime ${doc.updateTime})`);
     return { list, version: doc.updateTime };
   };
   let { list, version } = await readList();
-
-  // 1b. Last night's stats (Firestore only holds settings, plus stats for creators added since then)
-  const prev = readJson(BACKUP_PATH, { creators: [] });
-  const prevByCh = new Map(), prevById = new Map();
-  for (const c of prev.creators || []) { if (c.channelId) prevByCh.set(c.channelId, c); if (Number.isInteger(c.id)) prevById.set(c.id, c); }
 
   // 2. Every creator: settings (raw Firestore fields) + stats (newest of Firestore / last backup)
   const makeEntry = (raw) => {
@@ -711,6 +733,50 @@ async function main() {
     throw new Error('More than half the channels failed — not writing, something is wrong (quota? API key?).');
   }
 
+  // 4a. The recent videos: for the highlights, the profiles and what they gained since last night. When too much couldn't
+  //     be read, last night's highlights stay instead of a list with most of it missing.
+  let vids = null, weekIds = [];
+  try {
+    if (recentFailed > statIds.length * 0.1) throw new Error(`the uploads of ${recentFailed} of ${statIds.length} channels couldn't be read`);
+    weekIds = entries.flatMap((e) => e.weekIds || []);
+    const asked = new Set([...weekIds, ...entries.flatMap((e) => e.medianIds || [])]);
+    vids = await videoDetails([...asked]);
+    // views per new video: the median of the channel's last 10 uploads (2+ days old, last 6 months).
+    // The median, so one viral video doesn't make the channel look bigger than it is.
+    const viewsById = new Map(vids.filter((v) => v.dur > 0).map((v) => [v.v, v.views]));
+    let withMedian = 0;
+    for (const e of entries) {
+      if (!e.medianIds) continue;                       // not fetched tonight: keep last night's numbers
+      const vs = e.medianIds.map((id) => viewsById.get(id)).filter((x) => x != null).sort((a, b) => a - b);
+      if (vs.length >= 3) { e.st.medianViews = vs.length % 2 ? vs[(vs.length - 1) / 2] : Math.round((vs[vs.length / 2 - 1] + vs[vs.length / 2]) / 2); e.st.medianOf = vs.length; withMedian++; }
+      else { e.st.medianViews = null; e.st.medianOf = vs.length; }
+    }
+    console.log(`Views per new video: worked out for ${withMedian} channels`);
+    // The newest videos of channels that rarely upload, for their profiles. Only an extra: asked for last and kept out of
+    // everything else here, and when YouTube stops answering (or the quota is used up) the update goes on without them.
+    const quiet = [...new Set(entries.flatMap((e) => e.lastIds || []))].filter((id) => !asked.has(id)), missed = new Set(quiet), older = [];
+    try {
+      for (let i = 0; i < quiet.length; i += 50) {
+        const ids = quiet.slice(i, i + 50);
+        older.push(...await videoDetails(ids));
+        for (const id of ids) missed.delete(id);
+      }
+    } catch (err) { console.log(`::warning::${missed.size} videos of channels that rarely upload not read tonight: ${err.message}`); }
+    console.log(`Newest videos of channels that rarely upload: ${older.length} read`);
+    // recent videos per channel for the creator profiles (only channels whose uploads were read tonight)
+    const byCh = new Map();
+    for (const v of [...vids, ...older]) { if (!v.c) continue; if (!byCh.has(v.c)) byCh.set(v.c, []); byCh.get(v.c).push(v); }
+    for (const e of entries) {
+      if (!e.medianIds && !e.weekIds) continue;
+      e.videos = byCh.get(e.id) || [];
+      e.missed = e.lastIds.filter((id) => missed.has(id));   // (not read because of a failure just now: last night's stay)
+    }
+  } catch (err) {
+    if (err.fatal) throw err;
+    vids = null;
+    console.log('::warning::Highlights skipped, last night\'s stay:', err.message);
+  }
+
   // 4b. History + windowed growth (subGrowth1d/7d/28d, viewGrowth1d/7d/28d)
   let history = null, overview = null;
   if (process.env.HISTORY_PATH) {
@@ -742,16 +808,24 @@ async function main() {
 
     // view growth without unlisted / re-listed videos (see viewFixes)
     const FIXES_PATH = path.join(path.dirname(process.env.HISTORY_PATH), 'view-fixes.json');
-    const earlier = readJson(FIXES_PATH, {}).fixes || {};
+    const { fixes: earlier = {}, gained: known = {} } = readJson(FIXES_PATH, {});
+    // What the recent videos got each day is kept with the fixes: all days are worked out again every night, and later on
+    // it can't be seen any more. Only for channels that have fixes; the others don't need it.
+    const gained = {}, profileDir = process.env.SITE_HTML && path.join(path.dirname(process.env.SITE_HTML), 'v');
     const hDays = Object.keys(history.days).sort();
     const allFixes = {};
     let fixedChannels = 0;
     for (const e of entries) {
       if (!e.id) continue;
       const vals = hDays.map((d) => history.days[d][e.id]?.[1] ?? null);
-      const fx = viewFixes(hDays, vals, e.uploadDays || new Set(), e.uploadDays ? e.uploadsKnownSince : '9999', earlier[e.id]);
+      const got = Object.fromEntries(Object.entries({ ...PAST_GAINS[e.id], ...known[e.id] }).filter(([d]) => d >= hDays[0]));
+      // (a second run on the same day: that day's numbers are the first one's)
+      const tonight = !existing && profileDir && e.videos ? videoGain(e.videos, readJson(path.join(profileDir, e.id + '.json'), null), today) : 0;
+      if (tonight) got[today] = tonight;
+      const fx = viewFixes(hDays, vals, e.uploadDays || new Set(), e.uploadDays ? e.uploadsKnownSince : '9999', earlier[e.id], got);
       if (!Object.keys(fx).length) continue;
       allFixes[e.id] = fx; fixedChannels++;
+      if (Object.keys(got).length) gained[e.id] = got;
       for (const n of WINDOWS) {
         const base = snapshotFor(history, today, n);
         if (!base || e.st[`viewGrowth${n}d`] == null) continue;
@@ -760,7 +834,7 @@ async function main() {
         e.st[`viewGrowth${n}d`] += corr;
       }
     }
-    writeJson(FIXES_PATH, { updatedAt: new Date(now).toISOString(), fixes: allFixes });
+    writeJson(FIXES_PATH, { updatedAt: new Date(now).toISOString(), fixes: allFixes, gained });
     console.log(`View clean-up: ${fixedChannels} channel(s) had unlisted / re-listed videos taken out`);
     console.log(`History: ${Object.keys(history.days).length} day(s). Growth available for: ${WINDOWS.filter((n) => have[n]).map((n) => n + 'd').join(', ') || 'none yet'}`);
 
@@ -817,46 +891,13 @@ async function main() {
       }
       windows[n] = w;
     }
-    const added = (days) => entries.filter((e) => e.st.addedAt && e.st.addedAt > since && e.st.addedAt >= shiftDay(today, days)).length;
+    const added = (days) => entries.filter((e) => e.st.addedAt && e.st.addedAt > since && e.st.addedAt > shiftDay(today, days)).length;
     overview = { day: today, since, windows, added: { 1: added(1), 7: added(7), 28: added(28) } };
     console.log(`Overview: +${windows[1].subs} subs in 24h, ${added(28)} creators added in 28 days`);
   }
 
   // 4c. Highlights: this week's biggest uploads + the biggest single days in the daily history
-  try {
-    const weekIds = entries.flatMap((e) => e.weekIds || []);
-    const asked = new Set([...weekIds, ...entries.flatMap((e) => e.medianIds || [])]);
-    const vids = await videoDetails([...asked]);
-    // views per new video: the median of the channel's last 10 uploads (2+ days old, last 6 months).
-    // The median, so one viral video doesn't make the channel look bigger than it is.
-    const viewsById = new Map(vids.filter((v) => v.dur > 0).map((v) => [v.v, v.views]));
-    let withMedian = 0;
-    for (const e of entries) {
-      if (!e.medianIds) continue;                       // not fetched tonight: keep last night's numbers
-      const vs = e.medianIds.map((id) => viewsById.get(id)).filter((x) => x != null).sort((a, b) => a - b);
-      if (vs.length >= 3) { e.st.medianViews = vs.length % 2 ? vs[(vs.length - 1) / 2] : Math.round((vs[vs.length / 2 - 1] + vs[vs.length / 2]) / 2); e.st.medianOf = vs.length; withMedian++; }
-      else { e.st.medianViews = null; e.st.medianOf = vs.length; }
-    }
-    console.log(`Views per new video: worked out for ${withMedian} channels`);
-    // The newest videos of channels that rarely upload, for their profiles. Only an extra: asked for last and kept out of
-    // everything else here, and when YouTube stops answering (or the quota is used up) the update goes on without them.
-    const quiet = [...new Set(entries.flatMap((e) => e.lastIds || []))].filter((id) => !asked.has(id)), missed = new Set(quiet), older = [];
-    try {
-      for (let i = 0; i < quiet.length; i += 50) {
-        const ids = quiet.slice(i, i + 50);
-        older.push(...await videoDetails(ids));
-        for (const id of ids) missed.delete(id);
-      }
-    } catch (err) { console.log(`::warning::${missed.size} videos of channels that rarely upload not read tonight: ${err.message}`); }
-    console.log(`Newest videos of channels that rarely upload: ${older.length} read`);
-    // recent videos per channel for the creator profiles (only channels whose uploads were read tonight)
-    const byCh = new Map();
-    for (const v of [...vids, ...older]) { if (!v.c) continue; if (!byCh.has(v.c)) byCh.set(v.c, []); byCh.get(v.c).push(v); }
-    for (const e of entries) {
-      if (!e.medianIds && !e.weekIds) continue;
-      e.videos = byCh.get(e.id) || [];
-      e.missed = e.lastIds.filter((id) => missed.has(id));   // (not read because of a failure just now: last night's stay)
-    }
+  if (vids) try {
     // top 10 of each: posted in the last 24h / 7d × Shorts (3 min or less) / longform. Saved as one list;
     // the site splits it again. Live streams and premieres that haven't started (no length yet) are left out.
     const week = new Set(weekIds);
@@ -894,7 +935,7 @@ async function main() {
 
   // Smaller files that only the website uses (scripts/site-data.mjs). They're extras: when one can't be made, the
   // run's page says so and that file is removed, so the site uses the full ones in backups/ instead (slower, but
-  // never out of date). The update itself always goes on.
+  // never out of date) or, for the few without a full one, last night's stays. The update itself always goes on.
   const siteDir = process.env.SITE_HTML && BACKUP_PATH ? path.dirname(process.env.SITE_HTML) : null, dataDir = siteDir && path.join(siteDir, 'data');
   let siteData = null, siteDataError = null;
   if (siteDir) try { siteData = await import('./site-data.mjs'); } catch (err) { siteDataError = err; }
@@ -902,7 +943,7 @@ async function main() {
     if (!siteDir) return null;
     try { if (siteDataError) throw siteDataError; return make(); }
     catch (err) {
-      console.log(`::warning::${what} not made tonight, the site uses the full files instead: ${String(err?.message ?? err).split('\n')[0]}`);
+      console.log(`::warning::${what} not made tonight, the site uses last night's or the full files instead: ${String(err?.message ?? err).split('\n')[0]}`);
       if (file) try { fs.rmSync(path.join(dataDir, file), { force: true }); } catch { /* nothing there */ }
       return null;
     }
@@ -922,8 +963,9 @@ async function main() {
   const writeSite = () => {
     extra('data/avatars.json', 'avatars.json', () => siteData.writePictures(dataDir, { updatedAt, creators }));
     // (read back from the files written above, so running scripts/site-data.mjs by hand gives exactly the same result)
-    const nights = extra('The history for the website', 'milestones.json', () => siteData.readHistory(dir));
-    if (nights) extra('data/milestones.json', 'milestones.json', () => siteData.writeMilestones(dataDir, creators, nights));
+    // (when the milestones can't be made, last night's stay: older ones can't be worked out again from the history)
+    const nights = extra('The history for the website', null, () => siteData.readHistory(dir));
+    if (nights) extra('data/milestones.json', null, () => siteData.writeMilestones(dataDir, creators, nights));
     // (when this can't be made, last night's stays: the front page says which day its numbers are from)
     extra('data/front.json', null, () => siteData.writeFront(dataDir, { updatedAt, creators }, readJson(path.join(dataDir, 'milestones.json'), {}), readJson(path.join(dir, 'highlights.json'), {}).topUploads));
     const histories = nights && extra("Each creator's own history (v/)", null, () => siteData.creatorHistories(creators, nights));

@@ -18,6 +18,10 @@ on:
         description: 'Also run the weekly search for new channels now'
         type: boolean
         default: false
+      removal:
+        description: 'Many creators were removed on purpose (over 10% of the list)'
+        type: boolean
+        default: false
       import:
         description: 'Make the list from backups/import-seed.json, or add the channels that are left in it'
         type: boolean
@@ -81,8 +85,10 @@ jobs:
           HISTORY_PATH: backups/history.json   # daily subs/views per channel → 24h/7d/28d growth
           SITE_HTML: index.html          # top-100 list written into the page for Google; data/, v/, c/ and the lists are made next to it
           SITEMAP: sitemap.xml           # "last changed" date for Google
+          ALLOW_REMOVAL: ${{ github.event.inputs.removal == 'true' && '1' || '' }}
 
       - name: Look for new channels (visitor suggestions nightly, YouTube search weekly)
+        id: discover
         if: steps.gate.outputs.skip != 'true'
         continue-on-error: true          # never blocks the stats update
         timeout-minutes: 10              # (takes about 15 seconds)
