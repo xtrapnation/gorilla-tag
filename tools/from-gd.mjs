@@ -60,6 +60,8 @@ const FILES = {
     ['placeholder="e.g. RobTopGames"', 'placeholder="e.g. Gorilla Tag VR"'], ['placeholder="https://www.youtube.com/@RobTopGames"', 'placeholder="https://www.youtube.com/@_GorillaTagVR"'],
     ['<a href="/gorilla-tag/">Gorilla Tag tracker</a>', '<a href="{other-path}">{other-name} tracker</a>'],
     ['href="/gorilla-tag/" aria-label="Gorilla Tag YouTubers" title="Another game: Gorilla Tag YouTubers"><img src="/gorilla-tag/logo-96.png?v=3" width="20" height="20" alt=""><span class="og-l">Gorilla Tag</span><span class="og-s">GTag</span></a>', 'href="{other-path}" aria-label="{other-name} YouTubers" title="Another game: {other-name} YouTubers"><img src="{other-path}logo-96.png?v=3" width="20" height="20" alt=""><span class="og-l">{other-name}</span><span class="og-s">{other-short}</span></a>'],
+    // (the sentence is GD's, only its links are different here)
+    ['">top 100</a> or <a href="c/">all creators</a>.', '">top 100</a>, <a href="gilla-youtubers/">Gilla YouTubers</a>, <a href="geometry-dash-youtubers-to-watch/">YouTubers to watch</a> or <a href="c/">all creators</a>.'],
     ['that mostly make Geometry Dash videos.', 'that mostly make Gorilla Tag videos (Gilla counts too).'], [/\?v=1\.\d+(\.\d+)?/g, `?v=${VERSION}`, 0],
   ],
   '404.html': [],
