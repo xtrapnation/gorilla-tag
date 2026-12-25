@@ -85,6 +85,7 @@ const FILES = {
   ],
   'js/app.js': [], 'js/charts.js': [], 'js/list.js': [], 'js/milestones-page.js': [], 'js/milestones.js': [], 'js/overview.js': [], 'js/pack.js': [],
   'scripts/creator-page.mjs': [['Another game: <a href="/gorilla-tag/">Gorilla Tag YouTubers</a>', 'Another game: <a href="{other-path}">{other-name} YouTubers</a>']], 'scripts/site-data.mjs': [], 'scripts/indexnow.mjs': [],
+  'scripts/clean-history.mjs': [],
   'scripts/lists.mjs': [["GILLA_LIST = '';", "GILLA_LIST = 'gilla-youtubers/';"]],
   'scripts/more-lists.mjs': [
     [/const OTHER_GAME = \{.*\};\n/, () => "const OTHER_GAME = { name: '{other-name}', top: '{other-path}{other-list}/', watch: '{other-path}{other-watch}/' };\n"],
