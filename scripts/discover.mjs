@@ -121,7 +121,9 @@ const OTHER_GAMES = /animal ?company|scary ?baboon|orion ?drift|blade ?(and|&|n)
 const aboutAnother = (title) => { const says = title.replace(/#[^\s#]+/g, ' '); return OTHER_GAMES.test(says) && !STRONG_WORDS.test(says); };
 // "gtag" is also what Google calls its own tag for websites
 const GOOGLES_TAG = /tag ?manager|google ?(analytics|ads|tag)|gtag\.js/i;
-const LANG_NAMES = { en: 'English', es: 'Spanish', pt: 'Portuguese', fr: 'French', de: 'German', it: 'Italian', pl: 'Polish', ru: 'Russian', uk: 'Ukrainian', ko: 'Korean', ja: 'Japanese', vi: 'Vietnamese', id: 'Indonesian', tr: 'Turkish', nl: 'Dutch', cs: 'Czech', th: 'Thai', ar: 'Arabic', zh: 'Chinese', fil: 'Filipino', tl: 'Filipino', hi: 'Hindi', ro: 'Romanian', hu: 'Hungarian', fi: 'Finnish', iw: 'Hebrew', he: 'Hebrew' };
+const LANG_NAMES = { en: 'English', es: 'Spanish', pt: 'Portuguese', fr: 'French', de: 'German', it: 'Italian', pl: 'Polish', ru: 'Russian', uk: 'Ukrainian', ko: 'Korean', ja: 'Japanese', vi: 'Vietnamese', id: 'Indonesian', tr: 'Turkish', nl: 'Dutch', cs: 'Czech', th: 'Thai', ar: 'Arabic', zh: 'Chinese', fil: 'Filipino', tl: 'Filipino', hi: 'Hindi', ro: 'Romanian', hu: 'Hungarian', fi: 'Finnish', iw: 'Hebrew', he: 'Hebrew', no: 'Norwegian', nb: 'Norwegian', nn: 'Norwegian' };
+// any other two-letter code by its English name ('sv' = Swedish)
+const langName = (code) => LANG_NAMES[code] || (/^[a-z]{2}$/.test(code) && new Intl.DisplayNames('en', { type: 'language' }).of(code)) || code;
 function titleLang(texts) {
   const s = texts.join(' \n ');
   const scripts = { ru: (s.match(/[а-яё]/gi) || []).length, ko: (s.match(/[가-힯]/g) || []).length, ja: (s.match(/[぀-ヿ]/g) || []).length, zh: (s.match(/[一-鿿]/g) || []).length, th: (s.match(/[฀-๿]/g) || []).length, ar: (s.match(/[؀-ۿ]/g) || []).length };
@@ -164,7 +166,8 @@ export async function checkChannel(ch, now, pages = 1) {
   })).sort((a, b) => b.at - a.at);
   const nameGD = /gorilla|g[\s_-]?tag|gilla|monke|\bgt\b|gt$/i.test(ch.title) || /gorilla|gtag|gilla|monke|gt$/i.test(ch.handle || '') || /gorilla\s*tag|\bg\s?tag\b|\bgilla\b/i.test(ch.description || '');
   const strong = vids.filter((v) => STRONG_WORDS.test(v.text)).length / vids.length;
-  const weakOk = nameGD || strong >= 0.2;
+  const says = vids.filter((v) => !GOOGLES_TAG.test(v.text) && (STRONG_WORDS.test(v.text) || STRONG_WORDS.test(v.about))).length / vids.length;
+  const weakOk = strong >= 0.2 || (nameGD && says >= 0.1);      // a name alone isn't enough: zoo gorillas, techno, a food channel
   for (const v of vids) v.gd = !GOOGLES_TAG.test(v.text) && !aboutAnother(v.title) && (STRONG_WORDS.test(v.text) || (!OTHER_GAMES.test(v.text) && (STRONG_WORDS.test(v.about) || (weakOk && GTag.test(v.text)))));
   const upShare = vids.filter((v) => v.gd).length / vids.length;
   // where the views come from, with each video capped at 3× the median so one viral video can't decide it
@@ -194,7 +197,7 @@ export async function checkChannel(ch, now, pages = 1) {
   else uploading = 'rare';
   return {
     videos: vids.length, last: vids[0]?.at || 0, gdViews, gdUploads: upShare, nameGD, type, uploading,
-    language: LANG_NAMES[lang] || lang,
+    language: langName(lang),
     sample: gdRec.slice(0, 3).map((v) => v.title.slice(0, 90)),
     nonGd: vids.filter((v) => !v.gd).sort((a, b) => b.views - a.views).slice(0, 2).map((v) => v.title.slice(0, 90)),
   };
