@@ -52,13 +52,16 @@ async function main() {
   const judged = new Set((had && before?.rows || []).map((r) => r[0])), skip = (id) => judged.has(id) || !!had && (had.ids.has(id) || had.dismissed.has(id));
 
   const now = Date.now(), at = new Date(now).toISOString(), seed = new Map(read('backups/import-seed.json').map(([id, filed]) => [id, !!filed]).filter(([id]) => !skip(id)));
-  if (!seed.size) throw new Error('every channel was looked at already, so nothing was changed');
+  // (the nightly update runs this for as long as the report says that channels are left)
+  const nothingLeft = () => { if (before && !DRY_RUN) write(REPORT, { ...before, left: 0 }); console.log('Every channel that is big enough was looked at already, so nothing was changed'); };
+  if (!seed.size) return nothingLeft();
   const ids = [...seed.keys()], found = [];
   for (let i = 0; i < ids.length; i += 50) found.push(...((await yt(`channels?part=snippet,statistics&id=${ids.slice(i, i + 50).join(',')}&maxResults=50`)).items || []));
   const big = found.filter((it) => !it.statistics?.hiddenSubscriberCount && Number(it.statistics?.subscriberCount) >= MIN_SUBS)
     .sort((a, b) => b.statistics.subscriberCount - a.statistics.subscriberCount || (a.id < b.id ? -1 : 1));
   console.log(`${ids.length} channels to look at, ${found.length} exist, ${big.length} have ${MIN_SUBS}+ subscribers`);
-  if (!big.length) throw new Error('every channel that is big enough was looked at already, so nothing was changed');
+  if (!big.length && had) return nothingLeft();
+  if (!big.length) throw new Error('no channel is big enough, so nothing was changed');
 
   // from the biggest down, until enough of them fit
   const results = new Array(big.length); let next = 0, failed = 0, end = big.length;
