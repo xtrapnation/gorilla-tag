@@ -11,12 +11,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), FROM = path.resolve(process.argv[2] || path.join(HERE, '../gd-tracker-repo'));
-const VERSION = '1.1.5';           // the ?v= behind the site's own files: raise it with every change to css/ or js/
+const VERSION = '1.2.0';           // the ?v= behind the site's own files: raise it with every change to css/ or js/
 const read = (f) => fs.readFileSync(path.join(FROM, f), 'utf8').replace(/\r\n/g, '\n');
 const mine = (f) => { try { return fs.readFileSync(path.join(HERE, f), 'utf8').replace(/\r\n/g, '\n'); } catch { return ''; } };
 
 // ── What's different ──────────────────────────────────────
 const UPDATES = `const UPDATES = [
+  { version: '1.2', date: '2026-12-26', text: 'Every day has a new game: who has more subscribers? Favourites start with their newest videos, can be taken to another device with a link, and show when somebody uploaded since you last looked. A creator, two creators side by side or your favourites become a picture to post. A creator\\'s window shows similar channels and the next milestone, and links to a creator open faster. Top uploads shows one video per creator, no live streams, and has a switch between Gorilla Tag and Gilla. New lists: small YouTubers to watch, and YouTubers who stopped uploading. On phones a window closes when you pull it down.' },
   { version: '1.1', date: '2026-12-25', text: 'Now with 1,300+ creators. Top uploads shows big pictures, and a creator opens with their videos first. Compare and Favourites suggest creators to start with. Search copes with typing mistakes. On phones the search box comes first and all filters are behind one button. There is a button to the Geometry Dash tracker. Graphs show the last 7 or 28 days. The tracker has a new name and logo.' },
   { version: '1.0', date: '2026-12-23', text: 'The Gorilla Tag tracker is here: subscribers, views, daily growth, rankings, top uploads, compare and milestones. Channels that make Gilla videos are in it too.' },
 ];`;
