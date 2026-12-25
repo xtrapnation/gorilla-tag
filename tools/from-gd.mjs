@@ -62,6 +62,7 @@ const FILES = {
     ['href="/gorilla-tag/" aria-label="Gorilla Tag YouTubers" title="Another game: Gorilla Tag YouTubers"><img src="/gorilla-tag/logo-96.png?v=3" width="20" height="20" alt=""><span class="og-l">Gorilla Tag</span><span class="og-s">GTag</span></a>', 'href="{other-path}" aria-label="{other-name} YouTubers" title="Another game: {other-name} YouTubers"><img src="{other-path}logo-96.png?v=3" width="20" height="20" alt=""><span class="og-l">{other-name}</span><span class="og-s">{other-short}</span></a>'],
     // (the sentence is GD's, only its links are different here)
     ['">top 100</a> or <a href="c/">all creators</a>.', '">top 100</a>, <a href="gilla-youtubers/">Gilla YouTubers</a>, <a href="geometry-dash-youtubers-to-watch/">YouTubers to watch</a> or <a href="c/">all creators</a>.'],
+    [/(<div class="seg" id="up-kind"[^\n]*\n)/, (m, a) => `${a}      <div class="seg" id="up-game" role="group" aria-label="Game" hidden><button class="on" data-g="" aria-pressed="true">All</button><button data-g="gt" aria-pressed="false">Gorilla Tag</button><button data-g="gilla" aria-pressed="false">Gilla</button></div>\n`],
     ['that mostly make Geometry Dash videos.', 'that mostly make Gorilla Tag videos (Gilla counts too).'], [/\?v=1\.\d+(\.\d+)?/g, `?v=${VERSION}`, 0],
   ],
   '404.html': [],
@@ -92,6 +93,8 @@ const FILES = {
   'scripts/lists.mjs': [
     ["GILLA_LIST = '';", "GILLA_LIST = 'gilla-youtubers/';"],
     [/const GAME_WORDS = .*\nexport const GAME_WORDS_ARE = .*/, () => "const GAME_WORDS = /gorilla\\s?tag|\\bg\\s?tag\\b|\\bgilla/i;\nexport const GAME_WORDS_ARE = 'Gorilla Tag or Gilla';"],
+    // (a title that names both counts as Gilla: "gorilla tag" is a hashtag under most of its videos)
+    ['UPLOAD_GAMES = null;', 'UPLOAD_GAMES = { gilla: /gilla/i, gt: /gorilla\\s?tag|\\bg\\s?tag|gtag/i };'],
   ],
   'scripts/more-lists.mjs': [
     [/const OTHER_GAME = \{.*\};\n/, () => "const OTHER_GAME = { name: '{other-name}', top: '{other-path}{other-list}/', watch: '{other-path}{other-watch}/' };\n"],
