@@ -11,12 +11,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), FROM = path.resolve(process.argv[2] || path.join(HERE, '../gd-tracker-repo'));
-const VERSION = '1.0.9';           // the ?v= behind the site's own files: raise it with every change to css/ or js/
+const VERSION = '1.1.0';           // the ?v= behind the site's own files: raise it with every change to css/ or js/
 const read = (f) => fs.readFileSync(path.join(FROM, f), 'utf8').replace(/\r\n/g, '\n');
 const mine = (f) => { try { return fs.readFileSync(path.join(HERE, f), 'utf8').replace(/\r\n/g, '\n'); } catch { return ''; } };
 
 // ── What's different ──────────────────────────────────────
 const UPDATES = `const UPDATES = [
+  { version: '1.1', date: '2026-12-25', text: 'Now with 1,300+ creators. Top uploads shows big pictures, and a creator opens with their videos first. Compare and Favourites suggest creators to start with. Search copes with typing mistakes. On phones the search box comes first and all filters are behind one button. There is a button to the Geometry Dash tracker.' },
   { version: '1.0', date: '2026-12-23', text: 'The Gorilla Tag YouTuber Tracker is here: subscribers, views, daily growth, rankings, top uploads, compare and milestones. Channels that make Gilla videos are in it too.' },
 ];`;
 
@@ -58,6 +59,7 @@ const FILES = {
     ['"alternateName":"GD YouTuber Tracker"', '"alternateName":["GTag YouTuber Tracker","GT YouTuber Tracker"]'],
     ['placeholder="e.g. RobTopGames"', 'placeholder="e.g. Gorilla Tag VR"'], ['placeholder="https://www.youtube.com/@RobTopGames"', 'placeholder="https://www.youtube.com/@_GorillaTagVR"'],
     ['<a href="/gorilla-tag/">Gorilla Tag tracker</a>', '<a href="{other-path}">{other-name} tracker</a>'],
+    ['href="/gorilla-tag/" aria-label="Gorilla Tag YouTubers" title="Another game: Gorilla Tag YouTubers"><img src="/gorilla-tag/logo-96.png" width="20" height="20" alt=""><span class="og-l">Gorilla Tag</span><span class="og-s">GTag</span></a>', 'href="{other-path}" aria-label="{other-name} YouTubers" title="Another game: {other-name} YouTubers"><img src="{other-path}logo-96.png" width="20" height="20" alt=""><span class="og-l">{other-name}</span><span class="og-s">{other-short}</span></a>'],
     ['that mostly make Geometry Dash videos.', 'that mostly make Gorilla Tag videos (Gilla counts too).'], [/\?v=1\.\d+(\.\d+)?/g, `?v=${VERSION}`, 0], [/\?v=2"/g, `?v=${VERSION}"`, 0],
   ],
   '404.html': [],
@@ -82,7 +84,7 @@ const FILES = {
     ['    <button class="btn sm" type="button" data-win-switch="1">Show 24h</button>`;', '    ${w === 1 ? \'\' : \'<button class="btn sm" type="button" data-win-switch="1">Show 24h</button>\'}`;'],
   ],
   'js/app.js': [], 'js/charts.js': [], 'js/list.js': [], 'js/milestones-page.js': [], 'js/milestones.js': [], 'js/overview.js': [], 'js/pack.js': [],
-  'scripts/creator-page.mjs': [], 'scripts/site-data.mjs': [], 'scripts/indexnow.mjs': [],
+  'scripts/creator-page.mjs': [['Another game: <a href="/gorilla-tag/">Gorilla Tag YouTubers</a>', 'Another game: <a href="{other-path}">{other-name} YouTubers</a>']], 'scripts/site-data.mjs': [], 'scripts/indexnow.mjs': [],
   'scripts/lists.mjs': [["GILLA_LIST = '';", "GILLA_LIST = 'gilla-youtubers/';"]],
   'scripts/more-lists.mjs': [
     [/const OTHER_GAME = \{.*\};\n/, () => "const OTHER_GAME = { name: '{other-name}', top: '{other-path}{other-list}/', watch: '{other-path}{other-watch}/' };\n"],
@@ -149,7 +151,7 @@ const FILES = {
   'dabe202c539e21816916a0ae0517c850.txt': [],
 };
 // {other-name} and {other-path} in the changes above: the other game itself, put in at the very end, after the check for leftovers
-const OTHER = [['{other-name}', 'Geometry Dash'], ['{other-path}', '/geometry-dash/'], ['{other-list}', 'most-subscribed-geometry-dash-youtubers'], ['{other-es}', 'es/youtubers-de-geometry-dash'], ['{other-watch}', 'geometry-dash-youtubers-to-watch']];
+const OTHER = [['{other-name}', 'Geometry Dash'], ['{other-short}', 'GD'], ['{other-path}', '/geometry-dash/'], ['{other-list}', 'most-subscribed-geometry-dash-youtubers'], ['{other-es}', 'es/youtubers-de-geometry-dash'], ['{other-watch}', 'geometry-dash-youtubers-to-watch']];
 // allowed to mention the other game: where a visitor came from, and the list of other games. (The list and the suggestions of the other
 // tracker are never allowed.)
 const LEFTOVER = /[Gg]eometry|tracker\/data\b|\$\{(FS_)?ROOT\}\/suggestions|\bGD\b|[Rr]ob[Tt]op|\bgd-(?!theme|vid|owner|excl|notrack|visit|vbasic|yt-tracker|tracker-ytkey)/, FINE = /gdbrowser|OTHER_GAMES/;
