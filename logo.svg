@@ -3,10 +3,12 @@
 <linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2fa36b"/><stop offset="1" stop-color="#0d4632"/></linearGradient>
 <linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4b4d5c"/><stop offset="1" stop-color="#23242e"/></linearGradient>
 <linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a98d86"/><stop offset="1" stop-color="#7f665f"/></linearGradient>
+<linearGradient id="k" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe07a"/><stop offset="1" stop-color="#ffb020"/></linearGradient>
 <clipPath id="c"><circle cx="256" cy="256" r="256"/></clipPath>
 <clipPath id="i"><circle cx="256" cy="256" r="226"/></clipPath></defs>
 <g clip-path="url(#c)"><rect width="512" height="512" fill="url(#r)"/><g clip-path="url(#i)"><rect width="512" height="512" fill="url(#b)"/>
 <path d="M-10 250 110 70 230 250ZM282 250 402 70 522 250Z" fill="#fff" opacity=".08"/>
+<g transform="translate(256 512) scale(.86) translate(-256 -512)">
 <g stroke="#101118" stroke-width="16" stroke-linejoin="round" fill="url(#f)">
 <path d="M-30 540c0-120 90-176 286-176s286 56 286 176Z"/>
 <path d="M108 262c-34-6-44 62-6 76M404 262c34-6 44 62 6 76"/>
@@ -14,5 +16,7 @@
 <path d="M256 214c-30-30-122-34-122 38 0 40 14 50 6 84-14 62 44 96 116 96s130-34 116-96c-8-34 6-44 6-84 0-72-92-68-122-38Z" fill="url(#s)"/>
 <path d="M122 222c22-52 96-56 134-16 38-40 112-36 134 16 4 14-8 20-20 14-36-20-78-22-114 8-36-30-78-28-114-8-12 6-24 0-20-14Z" fill="#23242e"/>
 <g fill="#101118"><circle cx="196" cy="264" r="24"/><circle cx="316" cy="264" r="24"/></g><g fill="#fff"><circle cx="204" cy="256" r="8.5"/><circle cx="324" cy="256" r="8.5"/></g>
-<rect x="174" y="296" width="164" height="112" rx="32" fill="#ff1420" stroke="#101118" stroke-width="14"/><path d="M234 324v56l50-28Z" fill="#fff"/>
+<path d="M256 292c-58 0-92 26-92 64 0 40 38 62 92 62s92-22 92-62c0-38-34-64-92-64Z" fill="#c9aea6" stroke="#101118" stroke-width="14"/><g fill="#101118"><ellipse cx="236" cy="322" rx="9" ry="7"/><ellipse cx="276" cy="322" rx="9" ry="7"/></g><path d="M204 354c14 26 90 26 104 0" fill="none" stroke="#101118" stroke-width="14" stroke-linecap="round"/>
+<path d="M176 104 158 6l56 42 42-58 42 58 56-42-18 98c-44-16-116-16-160 0Z" fill="url(#k)" stroke="#101118" stroke-width="16" stroke-linejoin="round"/>
+</g>
 </g></g></svg>

@@ -48,8 +48,8 @@ const YT = 'https://www.googleapis.com/youtube/v3';
 
 // Newest first. The header button shows the first version. date = when it went live (YYYY-MM-DD), shown in the "What's new" list.
 const UPDATES = [
-  { version: '1.1', date: '2026-12-25', text: 'Now with 1,300+ creators. Top uploads shows big pictures, and a creator opens with their videos first. Compare and Favourites suggest creators to start with. Search copes with typing mistakes. On phones the search box comes first and all filters are behind one button. There is a button to the Gorilla Tag tracker. Graphs show the last 7 or 28 days.' },
-  { version: '1.0', date: '2026-12-23', text: 'The Gorilla Tag YouTuber Tracker is here: subscribers, views, daily growth, rankings, top uploads, compare and milestones. Channels that make Gilla videos are in it too.' },
+  { version: '1.1', date: '2026-12-25', text: 'Now with 1,300+ creators. Top uploads shows big pictures, and a creator opens with their videos first. Compare and Favourites suggest creators to start with. Search copes with typing mistakes. On phones the search box comes first and all filters are behind one button. There is a button to the Gorilla Tag tracker. Graphs show the last 7 or 28 days. The tracker has a new name and logo.' },
+  { version: '1.0', date: '2026-12-23', text: 'The Gorilla Tag tracker is here: subscribers, views, daily growth, rankings, top uploads, compare and milestones. Channels that make Gilla videos are in it too.' },
 ];
 
 const LANG_CODES = { english: 'EN', spanish: 'ES', russian: 'RU', vietnamese: 'VI', german: 'DE', polish: 'PL', french: 'FR', japanese: 'JA', portuguese: 'PT', korean: 'KO', indonesian: 'ID', finnish: 'FI', italian: 'IT', turkish: 'TR', arabic: 'AR' };
@@ -99,7 +99,7 @@ const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '#');
 const ytLink = (c) => (/^UC[\w-]{22}$/.test(c.channelId || '') ? 'https://www.youtube.com/channel/' + c.channelId : safeUrl(c.url));
 // The tab title names the open creator or comparison (handy in history, bookmarks and shared tabs).
 const BASE_TITLE = document.title;
-const setTitle = (what) => { document.title = what ? `${what} | GTag YouTuber Tracker` : BASE_TITLE; };
+const setTitle = (what) => { document.title = what ? `${what} | ChannelRanks: Gorilla Tag` : BASE_TITLE; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // fetch() with a time limit, so a slow or stuck server never leaves the page waiting forever.
 // Errors carry .status (HTTP code) or .reason ('timeout' / 'offline' / 'network') for clearer messages.

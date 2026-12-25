@@ -1,4 +1,4 @@
-# Gorilla Tag YouTuber Tracker
+# ChannelRanks: Gorilla Tag
 
 Subscribers, views, growth and uploads of the biggest Gorilla Tag YouTubers, updated every day. Channels that make Gilla videos are in it too.
 

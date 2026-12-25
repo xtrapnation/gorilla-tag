@@ -11,14 +11,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), FROM = path.resolve(process.argv[2] || path.join(HERE, '../gd-tracker-repo'));
-const VERSION = '1.1.2';           // the ?v= behind the site's own files: raise it with every change to css/ or js/
+const VERSION = '1.1.3';           // the ?v= behind the site's own files: raise it with every change to css/ or js/
 const read = (f) => fs.readFileSync(path.join(FROM, f), 'utf8').replace(/\r\n/g, '\n');
 const mine = (f) => { try { return fs.readFileSync(path.join(HERE, f), 'utf8').replace(/\r\n/g, '\n'); } catch { return ''; } };
 
 // ── What's different ──────────────────────────────────────
 const UPDATES = `const UPDATES = [
-  { version: '1.1', date: '2026-12-25', text: 'Now with 1,300+ creators. Top uploads shows big pictures, and a creator opens with their videos first. Compare and Favourites suggest creators to start with. Search copes with typing mistakes. On phones the search box comes first and all filters are behind one button. There is a button to the Geometry Dash tracker. Graphs show the last 7 or 28 days.' },
-  { version: '1.0', date: '2026-12-23', text: 'The Gorilla Tag YouTuber Tracker is here: subscribers, views, daily growth, rankings, top uploads, compare and milestones. Channels that make Gilla videos are in it too.' },
+  { version: '1.1', date: '2026-12-25', text: 'Now with 1,300+ creators. Top uploads shows big pictures, and a creator opens with their videos first. Compare and Favourites suggest creators to start with. Search copes with typing mistakes. On phones the search box comes first and all filters are behind one button. There is a button to the Geometry Dash tracker. Graphs show the last 7 or 28 days. The tracker has a new name and logo.' },
+  { version: '1.0', date: '2026-12-23', text: 'The Gorilla Tag tracker is here: subscribers, views, daily growth, rankings, top uploads, compare and milestones. Channels that make Gilla videos are in it too.' },
 ];`;
 
 // Is it a Gorilla Tag video? (scripts/discover.mjs) Gilla counts as well: its own game, with much the same YouTubers and viewers.
@@ -56,11 +56,11 @@ const FILES = {
   'index.html': [
     [/(id="version-txt">)v[\d.]+/, (m, a) => `${a}v${/version: '([\d.]+)'/.exec(UPDATES)[1]}`],      // (js/app.js writes the same)
     ['for 2,000+ Geometry Dash YouTubers', 'for the biggest Geometry Dash YouTubers', 3],
-    ['"alternateName":"GD YouTuber Tracker"', '"alternateName":["GTag YouTuber Tracker","GT YouTuber Tracker"]'],
+    ['"alternateName":"ChannelRanks GD"', '"alternateName":["ChannelRanks GTag","ChannelRanks GT"]'],
     ['placeholder="e.g. RobTopGames"', 'placeholder="e.g. Gorilla Tag VR"'], ['placeholder="https://www.youtube.com/@RobTopGames"', 'placeholder="https://www.youtube.com/@_GorillaTagVR"'],
     ['<a href="/gorilla-tag/">Gorilla Tag tracker</a>', '<a href="{other-path}">{other-name} tracker</a>'],
-    ['href="/gorilla-tag/" aria-label="Gorilla Tag YouTubers" title="Another game: Gorilla Tag YouTubers"><img src="/gorilla-tag/logo-96.png" width="20" height="20" alt=""><span class="og-l">Gorilla Tag</span><span class="og-s">GTag</span></a>', 'href="{other-path}" aria-label="{other-name} YouTubers" title="Another game: {other-name} YouTubers"><img src="{other-path}logo-96.png" width="20" height="20" alt=""><span class="og-l">{other-name}</span><span class="og-s">{other-short}</span></a>'],
-    ['that mostly make Geometry Dash videos.', 'that mostly make Gorilla Tag videos (Gilla counts too).'], [/\?v=1\.\d+(\.\d+)?/g, `?v=${VERSION}`, 0], [/\?v=2"/g, `?v=${VERSION}"`, 0],
+    ['href="/gorilla-tag/" aria-label="Gorilla Tag YouTubers" title="Another game: Gorilla Tag YouTubers"><img src="/gorilla-tag/logo-96.png?v=3" width="20" height="20" alt=""><span class="og-l">Gorilla Tag</span><span class="og-s">GTag</span></a>', 'href="{other-path}" aria-label="{other-name} YouTubers" title="Another game: {other-name} YouTubers"><img src="{other-path}logo-96.png?v=3" width="20" height="20" alt=""><span class="og-l">{other-name}</span><span class="og-s">{other-short}</span></a>'],
+    ['that mostly make Geometry Dash videos.', 'that mostly make Gorilla Tag videos (Gilla counts too).'], [/\?v=1\.\d+(\.\d+)?/g, `?v=${VERSION}`, 0],
   ],
   '404.html': [],
   'css/site.css': [], 'css/admin.css': [],
@@ -147,7 +147,7 @@ const FILES = {
     [/      - name: Queue subscriber milestones\n[\s\S]*?(?=      - name: Look for new channels)/, ''], [/      - name: Count visitors \(private[\s\S]*?(?=      - name: Commit backup)/, ''], [/\n      - name: Install milestone card dependencies\n[\s\S]*$/, ''],
     ['backups/drift.json bot/milestones-state.json index.html', 'backups/drift.json backups/import-report.json js/core.js index.html'],
   ],
-  'site.webmanifest': [['"GD Tracker"', '"GTag Tracker"']],
+  'site.webmanifest': [['"GD Ranks"', '"GTag Ranks"']],
   'dabe202c539e21816916a0ae0517c850.txt': [],
 };
 // {other-name} and {other-path} in the changes above: the other game itself, put in at the very end, after the check for leftovers
