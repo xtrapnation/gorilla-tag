@@ -12,8 +12,7 @@ const CONFIG = {
   backupUrl: 'backups/tracker-data.json',    // the same list in full, committed daily by the GitHub Action (the fallback, and what the owner tools use)
   avatarsUrl: 'backups/avatars.json',        // channelId → avatar, kept out of Firestore to stay under its 1 MB limit
   // Graphs use the creator's own small file (v/<channel id>.json). These hold everyone's history and are only the fallback:
-  historyUrl: 'backups/history.json',        // daily subs/views, last 35 days
-  weeklyUrl: 'backups/history-weekly.json',  // one snapshot a week, all time
+  historyUrl: 'backups/history.json',        // daily subs/views, last 30 nights
   fixesUrl: 'backups/view-fixes.json',       // days where unlisted / re-listed videos were taken out of view gains
   highlightsUrl: 'backups/highlights.json',  // top uploads this week + biggest days
   candidatesUrl: 'backups/candidates.json',  // channels the nightly search found, for the owner to review
@@ -49,7 +48,7 @@ const YT = 'https://www.googleapis.com/youtube/v3';
 
 // Newest first. The header button shows the first version. date = when it went live (YYYY-MM-DD), shown in the "What's new" list.
 const UPDATES = [
-  { version: '1.1', date: '2026-12-25', text: 'Now with 1,300+ creators. Top uploads shows big pictures, and a creator opens with their videos first. Compare and Favourites suggest creators to start with. Search copes with typing mistakes. On phones the search box comes first and all filters are behind one button. There is a button to the Gorilla Tag tracker.' },
+  { version: '1.1', date: '2026-12-25', text: 'Now with 1,300+ creators. Top uploads shows big pictures, and a creator opens with their videos first. Compare and Favourites suggest creators to start with. Search copes with typing mistakes. On phones the search box comes first and all filters are behind one button. There is a button to the Gorilla Tag tracker. Graphs show the last 7 or 28 days.' },
   { version: '1.0', date: '2026-12-23', text: 'The Gorilla Tag YouTuber Tracker is here: subscribers, views, daily growth, rankings, top uploads, compare and milestones. Channels that make Gilla videos are in it too.' },
 ];
 
