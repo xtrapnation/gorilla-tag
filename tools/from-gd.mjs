@@ -55,7 +55,8 @@ const TEXT = [
 const FILES = {
   'index.html': [
     [/(id="version-txt">)v[\d.]+/, (m, a) => `${a}v${/version: '([\d.]+)'/.exec(UPDATES)[1]}`],      // (js/app.js writes the same)
-    ['for 2,000+ Geometry Dash YouTubers', 'for the biggest Geometry Dash YouTubers', 3],
+    // (the nightly update keeps the number right, in both trackers)
+    [/for [\d,]+\+? Geometry Dash YouTubers/g, () => `for ${/for ([\d,]+\+?) Gorilla Tag (?:and Gilla )?YouTubers/.exec(mine('index.html'))?.[1] || '1,300+'} Geometry Dash and Gilla YouTubers`, 3],
     ['"alternateName":"ChannelRanks GD"', '"alternateName":["ChannelRanks GTag","ChannelRanks GT"]'],
     ['placeholder="e.g. RobTopGames"', 'placeholder="e.g. Gorilla Tag VR"'], ['placeholder="https://www.youtube.com/@RobTopGames"', 'placeholder="https://www.youtube.com/@_GorillaTagVR"'],
     ['<a href="/gorilla-tag/">Gorilla Tag tracker</a>', '<a href="{other-path}">{other-name} tracker</a>'],
