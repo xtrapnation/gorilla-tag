@@ -18,6 +18,7 @@
 // Env: LIMIT (optional), FIREBASE_SERVICE_ACCOUNT, YT_API_KEY · DRY_RUN=1 writes the report, but nothing to Firestore. About 5,000 quota units.
 import fs from 'node:fs';
 import { checkChannel, looksGD, getAccessToken, yt, units, packAvatar } from './discover.mjs';
+import { saveUnits } from './units.mjs';
 
 const DRY_RUN = process.env.DRY_RUN === '1', MIN_SUBS = 1000, BIG = 10000, LEAST = 50, REPORT = 'backups/import-report.json', REVIEW = 'backups/candidates.json';
 const DOC = `https://firestore.googleapis.com/v1/projects/${process.env.FS_PROJECT || 'gd-yt-tracker'}/databases/(default)/documents/${process.env.FS_DOC || 'games/gorilla-tag'}`;
@@ -122,4 +123,4 @@ async function main() {
   const day = new Date(now).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }), core = fs.readFileSync('js/core.js', 'utf8');
   if (!had) fs.writeFileSync('js/core.js', core.replace(/historyStart: '[\d-]+'/, `historyStart: '${day}'`));
 }
-main().catch((e) => { console.error('FAILED:', e.message); process.exit(1); });
+main().then(() => saveUnits('backups'), (e) => { console.error('FAILED:', e.message); saveUnits('backups'); process.exit(1); });

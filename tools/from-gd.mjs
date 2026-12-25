@@ -68,7 +68,7 @@ const FILES = {
   '404.html': [],
   'css/site.css': [], 'css/admin.css': [],
   'js/core.js': [
-    ["doc: 'tracker/data',        ", "doc: 'games/gorilla-tag',   "], [/historyStart: '[\d-]+',/, () => `historyStart: '${/historyStart: '([\d-]+)'/.exec(mine('js/core.js'))?.[1] || '2026-12-24'}',`],
+    ["doc: 'tracker/data',        ", "doc: 'games/gorilla-tag',   "], ["quotaOther: ['Gorilla Tag', '/gorilla-tag/", "quotaOther: ['{other-name}', '{other-path}"], [/historyStart: '[\d-]+',/, () => `historyStart: '${/historyStart: '([\d-]+)'/.exec(mine('js/core.js'))?.[1] || '2026-12-24'}',`],
     [/const UPDATES = \[\n[\s\S]*?\n\];/, () => UPDATES],
   ],
   'js/public.js': [['${FS_ROOT}/suggestions?', '${FS_URL}/suggestions?']],
@@ -88,7 +88,7 @@ const FILES = {
   ],
   'js/app.js': [], 'js/game.js': [], 'js/charts.js': [], 'js/list.js': [], 'js/milestones-page.js': [], 'js/milestones.js': [], 'js/overview.js': [], 'js/pack.js': [], 'js/share.js': [],
   'scripts/creator-page.mjs': [['Another game: <a href="/gorilla-tag/">Gorilla Tag YouTubers</a>', 'Another game: <a href="{other-path}">{other-name} YouTubers</a>']], 'scripts/site-data.mjs': [], 'scripts/indexnow.mjs': [],
-  'scripts/clean-history.mjs': [],
+  'scripts/clean-history.mjs': [], 'scripts/units.mjs': [],
   'scripts/game.mjs': [['Another game: <a href="/gorilla-tag/${GAME}">Gorilla Tag YouTubers</a>', 'Another game: <a href="{other-path}${GAME}">{other-name} YouTubers</a>']],
   'scripts/lists.mjs': [
     ["GILLA_LIST = '';", "GILLA_LIST = 'gilla-youtubers/';"],
@@ -129,7 +129,7 @@ const FILES = {
     token = list.nextPageToken ?? null;
   }
   if (!items.length) return { videos: 0 };
-  const vids = items.map(`], ['const looksGD = ', 'export const looksGD = '], ['async function getAccessToken(', 'export async function getAccessToken('], ['async function yt(', 'export async function yt('], ['let units = 0;', 'export let units = 0;'], ['const packAvatar = ', 'export const packAvatar = '],
+  const vids = items.map(`], ['const looksGD = ', 'export const looksGD = '], ['async function getAccessToken(', 'export async function getAccessToken('], ['async function yt(', 'export async function yt('], ["let units = 0, use = 'suggested';", "export let units = 0, use = /import\\.mjs$/.test(process.argv[1]) ? 'import' : 'suggested';"], ['const packAvatar = ', 'export const packAvatar = '],
     ['(CLEAR ? clearHandled() : main())', "if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) (CLEAR ? clearHandled() : main())"], ["import path from 'node:path';", "import path from 'node:path';\nimport { pathToFileURL } from 'node:url';"],
   ],
   '.github/workflows/update-stats.yml': [
