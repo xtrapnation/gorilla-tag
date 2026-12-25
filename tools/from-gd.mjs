@@ -117,6 +117,7 @@ const FILES = {
     ['GD_STRONG.test(v.text)).length', 'STRONG_WORDS.test(v.text)).length'],
     ['  const weakOk = nameGD || strong >= 0.2;', "  const says = vids.filter((v) => !GOOGLES_TAG.test(v.text) && (STRONG_WORDS.test(v.text) || STRONG_WORDS.test(v.about))).length / vids.length;\n  const weakOk = strong >= 0.2 || (nameGD && says >= 0.1);      // a name alone isn't enough: zoo gorillas, techno, a food channel"],
     ['v.gd = GD_STRONG.test(v.text) || (weakOk && GD.test(v.text));', 'v.gd = !GOOGLES_TAG.test(v.text) && !aboutAnother(v.title) && (STRONG_WORDS.test(v.text) || (!OTHER_GAMES.test(v.text) && (STRONG_WORDS.test(v.about) || (weakOk && GD.test(v.text)))));'],
+    [/const aboutGame = .*;/, () => 'const aboutGame = (title) => STRONG_WORDS.test(title) && !aboutAnother(title) && !GOOGLES_TAG.test(title);'],
     [/const SEARCHES = \[\n[\s\S]*?\n\];/, () => SEARCHES],
     ['    .filter((x) => x.meta.source === \'visitor\' || (parseInt(x.it.statistics?.subscriberCount) || 0) >= MIN_SUBS)\n', '    .filter((x) => x.meta.source === \'visitor\' || (parseInt(x.it.statistics?.subscriberCount) || 0) >= MIN_SUBS)\n    .filter((x) => x.meta.source === \'visitor\' || keep.get(x.id)?.looksGD !== false)     // a close call from the import had a longer look there: it waits for the owner\n'],
     ['videos: vids.length, gdViews,', 'videos: vids.length, last: vids[0]?.at || 0, gdViews,'],
