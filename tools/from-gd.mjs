@@ -47,7 +47,7 @@ const COLOURS = [['#29c2ee', '#ff8a3d'], ['#6ad8f7', '#ffb27d'], ['#03202b', '#2
 const TEXT = [
   ['most-subscribed-geometry-dash-youtubers', 'most-subscribed-gorilla-tag-youtubers'], ['youtubers-de-geometry-dash', 'youtubers-de-gorilla-tag'],
   ['geometry-dash-youtubers-to-watch', 'gorilla-tag-youtubers-to-watch'], ['geometry-dash-youtubers-who-stopped', 'gorilla-tag-youtubers-who-stopped'], ['small-geometry-dash-youtubers', 'small-gorilla-tag-youtubers'], ['youtubery-geometry-dash', 'youtubery-gorilla-tag'],
-  ['channelranks.com/geometry-dash', 'channelranks.com/gorilla-tag'], ['/geometry-dash/', '/gorilla-tag/'], ['\\/geometry-dash\\/', '\\/gorilla-tag\\/'], ['Geometry Dash', 'Gorilla Tag'],
+  ['channelranks.com/geometry-dash', 'channelranks.com/gorilla-tag'], ['/geometry-dash/', '/gorilla-tag/'], ['\\/geometry-dash\\/', '\\/gorilla-tag\\/'], ['Geometry Dash', 'Gorilla Tag'], ['Геометри Даш', 'Горилла Таг'],
   ['gd-tracker-v2-', 'gtag-tracker-'], ['gd-favs', 'gtag-favs'], ['gd-compact', 'gtag-compact'], ['gd-hidecols', 'gtag-hidecols'], ['gd-showcols', 'gtag-showcols'], ['gd-sugg', 'gtag-sugg'], ['gd-game', 'gtag-game'],
   ['`gd-youtubers-', '`gtag-youtubers-'], ['`gd-tracker-$', '`gtag-tracker-$'], [/\bGD\b/g, 'GTag'],
 ];   // (the theme, the owner's sign-in and the visitor's number are the same on all of channelranks.com: gd-theme, gd-owner, gd-vid, gd-notrack, …)
@@ -160,7 +160,7 @@ const FILES = {
 const OTHER = [['{other-name}', 'Geometry Dash'], ['{other-short}', 'GD'], ['{other-path}', '/geometry-dash/'], ['{other-list}', 'most-subscribed-geometry-dash-youtubers'], ['{other-es}', 'es/youtubers-de-geometry-dash'], ['{other-watch}', 'geometry-dash-youtubers-to-watch']];
 // allowed to mention the other game: where a visitor came from, and the list of other games. (The list and the suggestions of the other
 // tracker are never allowed.)
-const LEFTOVER = /[Gg]eometry|tracker\/data\b|\$\{(FS_)?ROOT\}\/suggestions|\bGD\b|[Rr]ob[Tt]op|\bgd-(?!theme|vid|owner|excl|notrack|visit|vbasic|yt-tracker|tracker-ytkey)/, FINE = /gdbrowser|OTHER_GAMES/;
+const LEFTOVER = /[Gg]eometry|Геометри|tracker\/data\b|\$\{(FS_)?ROOT\}\/suggestions|\bGD\b|[Rr]ob[Tt]op|\bgd-(?!theme|vid|owner|excl|notrack|visit|vbasic|yt-tracker|tracker-ytkey)/, FINE = /gdbrowser|OTHER_GAMES/;
 
 // ── Do it ─────────────────────────────────────────────────
 const inner = (html, id) => {          // [from, to] of what's inside the element with this id
