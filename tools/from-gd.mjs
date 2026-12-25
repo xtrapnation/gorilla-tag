@@ -48,7 +48,7 @@ const TEXT = [
   ['most-subscribed-geometry-dash-youtubers', 'most-subscribed-gorilla-tag-youtubers'], ['youtubers-de-geometry-dash', 'youtubers-de-gorilla-tag'],
   ['geometry-dash-youtubers-to-watch', 'gorilla-tag-youtubers-to-watch'], ['youtubery-geometry-dash', 'youtubery-gorilla-tag'],
   ['channelranks.com/geometry-dash', 'channelranks.com/gorilla-tag'], ['/geometry-dash/', '/gorilla-tag/'], ['\\/geometry-dash\\/', '\\/gorilla-tag\\/'], ['Geometry Dash', 'Gorilla Tag'],
-  ['gd-tracker-v2-', 'gtag-tracker-'], ['gd-favs', 'gtag-favs'], ['gd-compact', 'gtag-compact'], ['gd-hidecols', 'gtag-hidecols'], ['gd-showcols', 'gtag-showcols'], ['gd-sugg', 'gtag-sugg'],
+  ['gd-tracker-v2-', 'gtag-tracker-'], ['gd-favs', 'gtag-favs'], ['gd-compact', 'gtag-compact'], ['gd-hidecols', 'gtag-hidecols'], ['gd-showcols', 'gtag-showcols'], ['gd-sugg', 'gtag-sugg'], ['gd-game', 'gtag-game'],
   ['`gd-youtubers-', '`gtag-youtubers-'], ['`gd-tracker-$', '`gtag-tracker-$'], [/\bGD\b/g, 'GTag'],
 ];   // (the theme, the owner's sign-in and the visitor's number are the same on all of channelranks.com: gd-theme, gd-owner, gd-vid, gd-notrack, …)
 // file → [[find, replace, how many times (1 when left out)], …], done before the changes above
@@ -83,9 +83,10 @@ const FILES = {
     ["${overdue ? '' : `<span class=\"pn-meter\">", "${overdue || w === 1 ? '' : `<span class=\"pn-meter\">"],
     ['    <button class="btn sm" type="button" data-win-switch="1">Show 24h</button>`;', '    ${w === 1 ? \'\' : \'<button class="btn sm" type="button" data-win-switch="1">Show 24h</button>\'}`;'],
   ],
-  'js/app.js': [], 'js/charts.js': [], 'js/list.js': [], 'js/milestones-page.js': [], 'js/milestones.js': [], 'js/overview.js': [], 'js/pack.js': [],
+  'js/app.js': [], 'js/game.js': [], 'js/charts.js': [], 'js/list.js': [], 'js/milestones-page.js': [], 'js/milestones.js': [], 'js/overview.js': [], 'js/pack.js': [],
   'scripts/creator-page.mjs': [['Another game: <a href="/gorilla-tag/">Gorilla Tag YouTubers</a>', 'Another game: <a href="{other-path}">{other-name} YouTubers</a>']], 'scripts/site-data.mjs': [], 'scripts/indexnow.mjs': [],
   'scripts/clean-history.mjs': [],
+  'scripts/game.mjs': [['Another game: <a href="/gorilla-tag/${GAME}">Gorilla Tag YouTubers</a>', 'Another game: <a href="{other-path}${GAME}">{other-name} YouTubers</a>']],
   'scripts/lists.mjs': [["GILLA_LIST = '';", "GILLA_LIST = 'gilla-youtubers/';"]],
   'scripts/more-lists.mjs': [
     [/const OTHER_GAME = \{.*\};\n/, () => "const OTHER_GAME = { name: '{other-name}', top: '{other-path}{other-list}/', watch: '{other-path}{other-watch}/' };\n"],
