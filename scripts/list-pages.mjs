@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { SITE_URL, WEBSITE, TYPE, esc, full, fmtSubs, dateText, newest, rankCreators, pageNames, breadcrumbs, top } from './creator-page.mjs';
-import { TOP_LIST, WATCH_LIST, GILLA_LIST, SPANISH_LIST, RUSSIAN_LIST, available, isUploading, SOURCE, ytLogo } from './lists.mjs';
+import { TOP_LIST, WATCH_LIST, SMALL_LIST, GILLA_LIST, STOPPED_LIST, SPANISH_LIST, RUSSIAN_LIST, available, isUploading, SOURCE, ytLogo } from './lists.mjs';
 import { morePages } from './more-lists.mjs';
 // (more-lists.mjs imports this file as well, and is read first: it can use what's exported here inside its functions only)
 
@@ -20,7 +20,7 @@ const SIZE = 100;
 const DEVELOPER = 'UCyOG9f8likyOBaPg7RmeUIw';    // the game's own channel: biggest channel, but not a YouTuber like the others
 const MAKER = 'UCnGNaXrIYZHJa1S-uQmL01g';        // xtrapnation, who makes this tracker
 export const LIST_PAGE_CSS = `
-main{max-width:860px}h2{font-size:18px;margin:30px 0 10px}.say{margin:10px 0 18px;font-size:16.5px}.in,footer a{color:var(--a)}.in{text-decoration:underline}
+main{max-width:860px}h2{font-size:18px;margin:30px 0 10px}.say{margin:10px 0 18px;font-size:16.5px}h1+.m{margin-top:6px}.in,footer a{color:var(--a)}.in{text-decoration:underline}
 table,.list{width:100%;background:var(--s);border:1px solid var(--l);border-radius:12px}table{border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
 th,td{padding:8px 12px;text-align:left;font-weight:500;color:var(--m);white-space:nowrap}thead th{font-size:12.5px;font-weight:700}tbody>*>*{border-top:1px solid var(--l)}
 td:first-child,thead th:first-child{width:1%;padding-right:2px;text-align:right}.s{text-align:right}td.s{color:var(--t);font-weight:700}
@@ -36,7 +36,7 @@ p+p{margin-top:10px}.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
 // ── For every list page ───────────────────────────────────
 // 14.2M → "14.2 million". Smaller ones, which only a very short list gets to, are written out.
 export const inWords = (n, word) => (n >= 999.5e3 ? fmtSubs(n).replace('M', ` ${word}`) : full(n));
-export const picture = (c, i) => (c.avatar ? `<img src="${esc(c.avatar.replace(/=s\d+-/, '=s88-'))}" alt="" width="36" height="36"${i < 10 ? '' : ' loading="lazy"'} decoding="async" referrerpolicy="no-referrer">` : '');
+export const picture = (c, i) => (c.avatar ? `<img src="${esc(c.avatar.replace(/=s\d+-(.*)$/, '=s88-$1-l80'))}" alt="" width="36" height="36"${i < 10 ? '' : ' loading="lazy"'} decoding="async" referrerpolicy="no-referrer">` : '');
 
 // The table: place, channel, one number (subscribers, or what "main" gives), then the columns "cells" gives as HTML.
 // link: a creator's own page, from here. Phones only have room for the first three columns: the others are hidden there,
@@ -59,7 +59,9 @@ export const data = ({ title, url, at, lang, count, ordered = true }) => ({ '@ty
 const LISTS = [
   [TOP_LIST, 'en', 'Top 100 most subscribed Gorilla Tag YouTubers', { en: 'Top 100 most subscribed Gorilla Tag YouTubers', es: 'Top 100 mundial de youtubers de Gorilla Tag', ru: 'Топ-100 ютуберов Gorilla Tag в мире' }],
   [WATCH_LIST, 'en', 'YouTubers to watch', { en: 'Gorilla Tag YouTubers to watch', es: 'Youtubers de Gorilla Tag para ver ahora', ru: 'Каких ютуберов Gorilla Tag смотреть' }],
+  [SMALL_LIST, 'en', 'Small YouTubers', { en: 'Small Gorilla Tag YouTubers to watch', es: 'Youtubers pequeños de Gorilla Tag', ru: 'Небольшие каналы по Gorilla Tag' }],
   [GILLA_LIST, 'en', 'Gilla YouTubers', { en: 'Gilla YouTubers', es: 'Youtubers de Gilla', ru: 'Ютуберы по Gilla' }],
+  [STOPPED_LIST, 'en', 'Who stopped uploading', { en: 'Gorilla Tag YouTubers who stopped uploading', es: 'Youtubers de Gorilla Tag que dejaron de subir videos', ru: 'Ютуберы Gorilla Tag, которые перестали выпускать видео' }],
   [SPANISH_LIST, 'es', 'En español', { en: 'Youtubers de Gorilla Tag en español', es: 'Youtubers de Gorilla Tag en español', ru: 'Испаноязычные ютуберы Gorilla Tag' }],
   [RUSSIAN_LIST, 'ru', 'На русском', { en: 'Русскоязычные ютуберы Gorilla Tag', es: 'Youtubers rusoparlantes de Gorilla Tag', ru: 'Русскоязычные ютуберы Gorilla Tag' }],
 ];
@@ -81,7 +83,7 @@ const who = (c) => `<b>${esc(c.name)}</b>`;
 export function mostSubscribedPage({ ranked, names, lists }) {
   const here = lists.get(TOP_LIST), list = here.slice(0, SIZE), at = newest(ranked), url = SITE_URL + TOP_LIST, up = '../', link = (c) => `${up}c/${names.get(c.channelId)}`, all = full(ranked.length);
   const title = `Top ${list.length} Most Subscribed Gorilla Tag YouTubers (${new Date(at).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })})`, name = `Top ${list.length} most subscribed Gorilla Tag YouTubers`;
-  const desc = `The ${list.length} most subscribed Gorilla Tag YouTubers, updated every night: ${list.slice(0, 3).map((c, i) => `${i + 1}. ${c.name} (${fmtSubs(c.subscribers)})`).join(', ')}. With Shorts or longform, language and last upload.`;
+  const desc = `Leaderboard of the ${list.length} most subscribed Gorilla Tag YouTubers, updated every night: ${list.slice(0, 3).map((c, i) => `${i + 1}. ${c.name} (${fmtSubs(c.subscribers)})`).join(', ')}. With Shorts or longform, language and last upload.`;
   const million = (c) => inWords(c.subscribers, 'million'), developer = (l) => l[0].channelId === DEVELOPER;
   const [a, b, c] = developer(list) ? list.slice(1) : list, date = dateText(at, 'en-US', 'long');
   const say = developer(list)
@@ -99,11 +101,11 @@ ${shortList(l.slice(0, 10), link)}</section>`;
   const ld = [data({ title, url, at, lang: 'en', count: list.length }), breadcrumbs(['Most subscribed', url])];
   return `${top({ title, short: name, desc, url, type: 'website', ld, css: LIST_PAGE_CSS, total: ranked.length, page: 'top list', up })}<h1>${name}</h1>
 <p class="say">${say}</p>
-<p class="go">Or go to: ${[...types.map(([id, , kinds]) => `<a class="in" href="#${id}">${kinds}</a>`), lists.has(WATCH_LIST) && `<a class="in" href="${up}${WATCH_LIST}">YouTubers to watch now</a>`].filter(Boolean).join(', ')}.</p>
+<p class="go">Or go to: ${[...types.map(([id, , kinds]) => `<a class="in" href="#${id}">${kinds}</a>`), lists.has(WATCH_LIST) && `<a class="in" href="${up}${WATCH_LIST}">YouTubers to watch now</a>`, lists.has(GILLA_LIST) && `<a class="in" href="${up}${GILLA_LIST}">Gilla YouTubers</a>`].filter(Boolean).join(', ')}.</p>
 ${table(['#', 'Channel', 'Subscribers', 'Type', 'Language', 'Last upload'], rows(list, link, (x) => [TYPE[x.type] || TYPE.regular, esc((x.language || 'English').trim()), x.lastUploadAt ? dateText(x.lastUploadAt) : '—']))}
 <div class="two">${tens.join('\n')}</div>
 <h2>How this list works</h2>
-<p>These are the ${list.length} biggest of the ${all} GTag YouTubers in the tracker, by subscribers. A channel is tracked when Gorilla Tag or Gilla is most of what it uploads, or what it became known for; ones that have stopped stay on the list. Shorts or Longform is the kind of video that got a channel most of its recent views.</p>
+<p>This leaderboard has the ${list.length} biggest of the ${all} GTag YouTubers in the tracker, by subscribers. A channel is tracked when Gorilla Tag or Gilla is most of what it uploads, or what it became known for; ones that have stopped stay on the list. Shorts or Longform is the kind of video that got a channel most of its recent views.</p>
 <p>The first list was mostly put together by a script that looks at what a channel uploads. New channels come from a weekly YouTube search and from visitors, and a person decides about each one. Is somebody missing? <a class="in" href="${up}#suggest">Suggest a channel</a>.</p>
 <p>The numbers come from YouTube every night. YouTube rounds subscriber counts, so channels that are close together can swap places.</p>
 <p>The tracker is made by <a class="in" href="https://www.youtube.com/channel/${MAKER}">xtrapnation</a> and Claude${maker < 0 ? '' : `. xtrapnation's own channel is ${maker < SIZE ? 'on this list' : 'in the tracker'} too, ranked by the same numbers as everybody else`}. Not affiliated with the game's developer or YouTube.</p>
@@ -114,7 +116,8 @@ ${otherLists(lists, up, TOP_LIST)}
 `;
 }
 
-// In Spanish from top to bottom, except the pages it links to: those say (en inglés). Numbers and dates the way Latin
+// In Spanish from top to bottom, except the pages it links to: those say (en inglés). And one line in English, for
+// whoever asked Google in English: it leads to the same creators in the tracker. Numbers and dates the way Latin
 // America writes them (4.86 M), like YouTube there.
 export function spanishPage({ ranked, names, lists }) {
   const ours = lists.get(SPANISH_LIST), world = lists.get(TOP_LIST), list = ours.slice(0, SIZE), at = newest(ranked), url = SITE_URL + SPANISH_LIST, up = '../../', link = (c) => `${up}c/${names.get(c.channelId)}`;
@@ -126,6 +129,7 @@ export function spanishPage({ ranked, names, lists }) {
   const ld = [data({ title, url, at, lang: 'es', count: list.length }), breadcrumbs(['Youtubers de Gorilla Tag', url])];
   const TIPO = { shorts: 'Shorts', regular: 'Videos largos' };
   return `${top({ title, short: title, desc, url, type: 'website', ld, css: LIST_PAGE_CSS, total: ranked.length, page: 'spanish', up, lang: 'es', intro: `Suscriptores, vistas y crecimiento de ${full(ranked.length)} youtubers de Gorilla Tag. Se actualiza cada noche.` })}<h1>${title}</h1>
+<p class="m" lang="en">In English: <a class="in" href="${up}?lang=spanish">all Spanish-language Gorilla Tag YouTubers in the tracker</a>.</p>
 <p class="say">Al ${date}, el youtuber de Gorilla Tag en español con más suscriptores es ${who(a)}, con ${million(a)}. Le siguen ${who(b)} (${million(b)}) y ${who(c)} (${million(c)}). ${place === 1 ? `${who(a)} también es el número 1 del mundo.` : `En todo el mundo, el canal de Gorilla Tag con más suscriptores es ${who(first)}${first.channelId === DEVELOPER ? ', del desarrollador del juego' : ''}, con ${million(first)}; ${who(a)} está en el puesto ${full(place)}.`}</p>
 ${active.length > 2 ? '<p class="go">¿Buscas canales activos? Mira <a class="in" href="#activos">los más grandes que siguen subiendo videos</a>.</p>\n' : ''}${table(['#', 'Canal', 'Suscriptores', 'Tipo', 'Último video'], rows(list, link, (x) => [TIPO[x.type] || TIPO.regular, x.lastUploadAt ? dateText(x.lastUploadAt, 'es-419') : '—']))}
 <div class="two">${active.length > 2 ? `<section><h2 id="activos">Los ${active.length} más grandes que siguen subiendo videos</h2>
@@ -184,9 +188,9 @@ export function writeListPages(site, creators, profiles = new Map()) {
   if (lists.has(SPANISH_LIST)) write(SPANISH_LIST, spanishPage(ctx));
   for (const [where, html] of morePages(ctx)) write(where, html);
   const made = new Set(out.map((p) => p.path)), known = [...profiles.values()].some((p) => p?.videos?.length);
-  // (two lists are made from the profiles: when those couldn't be read, their pages stay as they are)
+  // (some lists are made from the profiles: when those couldn't be read, their pages stay as they are)
   if (made.has(TOP_LIST)) for (const [where, lang] of LISTS) {
-    if (!where || made.has(where) || (!known && [WATCH_LIST, GILLA_LIST].includes(where))) continue;
+    if (!where || made.has(where) || (!known && [WATCH_LIST, SMALL_LIST, GILLA_LIST].includes(where))) continue;
     const old = read(fileOf(where));
     if (old && !/http-equiv="refresh"/.test(old)) { fs.writeFileSync(fileOf(where), forwardPage(where, lang)); console.log(`${where}: not enough creators any more, it goes to the top list now`); }
   }

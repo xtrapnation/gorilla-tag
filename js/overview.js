@@ -49,13 +49,13 @@ const trackedTwice = perList((w) => {
   return state.creators.filter((c) => c[key] != null && c.addedAt && c.addedAt <= from).length;
 });
 // "970 of 2,129 creators": who a total covers, if that isn't everyone (new creators have no number for the whole period yet)
-const coverText = (t) => (t.measured < state.creators.length ? `${t.measured.toLocaleString()} of ${state.creators.length.toLocaleString()} creators` : '');
+const coverText = (t) => (t.measured < state.creators.length ? `${t.measured.toLocaleString('en-US')} of ${state.creators.length.toLocaleString('en-US')} creators` : '');
 const medianOf = (xs) => { if (!xs.length) return null; const a = [...xs].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : Math.round((a[m - 1] + a[m]) / 2); };
 // How much more or less than the period before, e.g. "▲11% vs the 24h before". Empty when there's nothing to compare with.
 const vsPrev = (now, prev, w, both) => {
   if (now == null || prev == null || prev <= 0) return '';
   const d = ((now - prev) / prev) * 100, a = Math.abs(d);
-  const tip = both ? `Compares the ${both.toLocaleString()} creators with a number for both periods` : `Compared with the ${winLabel(w)} before`;
+  const tip = both ? `Compares the ${both.toLocaleString('en-US')} creators with a number for both periods` : `Compared with the ${winLabel(w)} before`;
   const by = a < 0.05 ? 'same as' : `<strong class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'}${a >= 9.95 ? a.toFixed(0) : a.toFixed(1)}%</strong> vs`;
   return `<span title="${tip}">${by} ${wide('the ')}${winLabel(w)} before</span>`;
 };
@@ -96,7 +96,7 @@ function renderRankings() {
   mark('#rk-win', 'aria-pressed', (b) => Number(b.dataset.w) === w);
   mark('#rk-tabs', 'aria-selected', (b) => b.dataset.l === rk.list);
   mark('#rk-kind', 'aria-pressed', (b) => b.dataset.k === rk.kind);
-  $('#rk-kind').hidden = rk.list === 'uploads' || rk.list === 'new';
+  $('#rk-kind').hidden = ['declines', 'uploads', 'new'].includes(rk.list);
   if (!state.source || state.source === 'none') {   // no list yet (or it didn't load), which isn't the same as "nobody gained anything"
     $('#rk-asof').textContent = ''; $('#rk-desc').textContent = '';
     setHtml($('#rk-kpis'), `<div class="empty-note">${state.source ? "Not available: the creator list didn't load." : 'Loading…'}</div>`);
@@ -104,19 +104,23 @@ function renderRankings() {
     return;
   }
   const t = trackerTotals(w), n = state.creators.length, added = addedCount(w), cover = coverText(t);
-  $('#rk-asof').textContent = state.updatedAt ? `As of ${new Date(numbersFrom()).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${n.toLocaleString()} creators` : '';
+  $('#rk-asof').textContent = state.updatedAt ? `As of ${new Date(numbersFrom()).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · ${n.toLocaleString('en-US')} creators` : '';
+  const hours = highlightsData?.overview?.day === statsDay() && highlightsData.overview.windows?.[1]?.hours;      // after a late or missed night
+  if (w === 1 && hours && Math.abs(hours - 24) > 2) $('#rk-asof').textContent += ` · 24h covers ${Math.round(hours)} hours`;
   const tile = (l, v, sub) => `<div class="cr-stat"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
   const from = (vs) => vs + (cover ? `<div>${wide('from ')}${cover}</div>` : '') || 'all creators together';
   setHtml($('#rk-kpis'), !t.measured ? `<div class="empty-note">No ${wl} growth data yet. It builds up from the nightly updates.</div>` : [
     tile('Subs gained', fmtG(t.subs), from(vsPrev(t.nowSubs, t.prevSubs, w, t.both))),
     tile('Views gained', fmtG(t.views), from(vsPrev(t.nowViews, t.prevViews, w, t.both))),
     tile('Subs per creator', fmtG(Math.round(t.subs / t.measured)), `average · median <b>${fmtG(medianGain(w))}</b>`),
-    tile('Up / down', `${t.up.toLocaleString()} <span class="dim" style="font-size:.6em">/ ${t.down.toLocaleString()}</span>`, `gained / lost subs${t.flat ? ` · <b>${t.flat.toLocaleString()}</b> same` : ''}`),
-    tile('Uploads', t.uploads.toLocaleString(), `by <b>${t.uploaders.toLocaleString()}</b> creator${t.uploaders === 1 ? '' : 's'}`),
-    tile('New creators', added ? '+' + added.toLocaleString() : '0', 'joined the tracker'),
+    tile('Up / down', `${t.up.toLocaleString('en-US')} <span class="dim" style="font-size:.6em">/ ${t.down.toLocaleString('en-US')}</span>`, `gained / lost subs${t.flat ? ` · <b>${t.flat.toLocaleString('en-US')}</b> same` : ''}`),
+    tile('Uploads', t.uploads.toLocaleString('en-US'), `by <b>${t.uploaders.toLocaleString('en-US')}</b> creator${t.uploaders === 1 ? '' : 's'}`),
+    tile('New creators', added ? '+' + added.toLocaleString('en-US') : '0', 'joined the tracker'),
   ].join(''));
   // rankings
-  const L = rk.list, kind = rk.kind, isSubs = kind === 'subs';
+  if (innerWidth <= 560) $('#rk-kpis').tabIndex = 0; else $('#rk-kpis').removeAttribute('tabindex');      // phones: they slide sideways, with the arrow keys too
+  // (only subscribers can go down: lost views are taken out every night, so for views Declines would always be empty)
+  const L = rk.list, isSubs = L === 'declines' || rk.kind === 'subs';
   const growthKey = (isSubs ? 'subGrowth' : 'viewGrowth') + w + 'd', size = (c) => (isSubs ? c.subscribers : c.totalViews);
   const sizeText = (c) => (isSubs ? fmtSubs(c.subscribers) : fmtN(c.totalViews));
   const live = state.creators.filter((c) => !isGone(c));
@@ -133,7 +137,7 @@ function renderRankings() {
   const unit = isSubs ? 'subs' : 'views';
   if (L === 'gains') {
     desc = `Most ${isSubs ? 'subscribers' : 'views'} gained in ${wl}`;
-    rows = live.filter((c) => c[growthKey] > 0).sort((a, b) => b[growthKey] - a[growthKey]).slice(0, RK_TOP)
+    rows = live.filter((c) => c[growthKey] > 0).sort((a, b) => b[growthKey] - a[growthKey] || a._rank - b._rank).slice(0, RK_TOP)
       .map((c) => ({ c, val: `<span class="pill ${colour(c[growthKey])}">${fmtG(c[growthKey])}</span>`, sub: `${sizeText(c)} ${unit}` }));
   } else if (L === 'pct' || L === 'small') {
     const small = L === 'small';
@@ -141,8 +145,8 @@ function renderRankings() {
     rows = pctList(small ? 1000 : 10000, small ? 100000 : Infinity).slice(0, RK_TOP)
       .map(({ c, v, d }) => ({ c, val: `<span class="pill green">${pctTxt(v)}</span>`, sub: `${fmtG(d)} ${unit} · now ${sizeText(c)}` }));
   } else if (L === 'declines') {
-    desc = `Most ${isSubs ? 'subscribers' : 'views'} lost in ${wl}`;
-    rows = live.filter((c) => c[growthKey] < 0).sort((a, b) => a[growthKey] - b[growthKey]).slice(0, RK_TOP)
+    desc = `Most subscribers lost in ${wl}`;
+    rows = live.filter((c) => c[growthKey] < 0).sort((a, b) => a[growthKey] - b[growthKey] || a._rank - b._rank).slice(0, RK_TOP)
       .map((c) => ({ c, val: `<span class="pill t-neg">${fmtG(c[growthKey])}</span>`, sub: `${sizeText(c)} ${unit}` }));
   } else if (L === 'uploads') {
     const k = `uploads${w}d`;
@@ -156,8 +160,12 @@ function renderRankings() {
   }
   $('#rk-desc').textContent = desc;
   const jumpy = isSubs && w === 1 && L !== 'uploads' && L !== 'new' ? '<p class="ms-note">YouTube rounds subscriber counts, so daily gains come in jumps. 7 or 28 days is more accurate.</p>' : '';
-  setHtml($('#rk-list'), jumpy + '<div>' + (rows.length ? rows.map(({ c, val, sub }, i) => `<a class="rk-row" href="${esc(creatorHref(c))}" data-creator="${esc(creatorKey(c))}"><span class="n">${i + 1}</span>${avatarHtml(c)}<span class="nm"><b>${esc(c.name)}</b><small>${sub}</small></span>${val}</a>`).join('')
-    : `<div class="empty-note">${L === 'new' ? 'No creators added in the last 28 days (this fills in after the next nightly update).' : `Nothing here for ${wl} yet.`}</div>`) + '</div>');
+  // who can't be in it: added after the period began, so there's no number for it yet (a few of them don't matter)
+  const past = w === 1 ? '24 hours' : `${w} days`, start = isoDay(dayMs(statsDay() || pacificDay(Date.now())) - w * 864e5);
+  const late = rows.length && L !== 'uploads' && L !== 'new' ? live.filter((c) => c[growthKey] == null && c.addedAt > start).length : 0;
+  const fresh = late > live.length * 0.05 ? `<p class="ms-note">${late.toLocaleString('en-US')} creators aren't in this list yet: they were added to the tracker less than ${past} ago.</p>` : '';
+  setHtml($('#rk-list'), jumpy + fresh + '<div>' + (rows.length ? rows.map(({ c, val, sub }, i) => `<a class="rk-row" href="${esc(creatorHref(c))}" data-creator="${esc(creatorKey(c))}"><span class="n">${i + 1}</span>${avatarHtml(c)}<span class="nm"><b>${esc(c.name)}</b><small>${sub}</small></span>${val}</a>`).join('')
+    : `<div class="empty-note">${L === 'new' ? 'No creators added in the last 28 days (this fills in after the next nightly update).' : L === 'declines' && t.measured ? `Nobody lost subscribers in the past ${past}.` : `Nothing here for ${wl} yet.`}</div>`) + '</div>');
 }
 
 // Growth text for the stat cards: green up, red down, grey when nothing changed
@@ -185,14 +193,14 @@ function renderKpis() {
   const { shorts, subs, views, yes, rare } = listTotals(), no = n - yes - rare, long = n - shorts;
   const w = winKey(), t = trackerTotals(w), added = addedCount(28);
 
-  setHtml($('#k-count'), n.toLocaleString());
+  setHtml($('#k-count'), n.toLocaleString('en-US'));
   // phones only have room for the short version
-  setHtml($('#k-count-sub'), `<span class="m-hide">${long.toLocaleString()} longform · ${shorts.toLocaleString()} shorts</span><span class="m-show">${Math.round((shorts / n) * 100)}% shorts</span>`);
-  $('#k-count-sub').title = [`${long.toLocaleString()} longform · ${shorts.toLocaleString()} shorts`, added ? `${added.toLocaleString()} creators added in the last 28 days` : ''].filter(Boolean).join(' · ');
+  setHtml($('#k-count-sub'), `<span class="m-hide">${long.toLocaleString('en-US')} longform · ${shorts.toLocaleString('en-US')} shorts</span><span class="m-show">${Math.round((shorts / n) * 100)}% shorts</span>`);
+  $('#k-count-sub').title = [`${long.toLocaleString('en-US')} longform · ${shorts.toLocaleString('en-US')} shorts`, added ? `${added.toLocaleString('en-US')} creators added in the last 28 days` : ''].filter(Boolean).join(' · ');
   setHtml($('#k-subs'), fmtN(subs));
-  $('#k-subs').title = subs.toLocaleString() + ' subscribers';
+  $('#k-subs').title = subs.toLocaleString('en-US') + ' subscribers';
   setHtml($('#k-views'), fmtN(views));
-  $('#k-views').title = views.toLocaleString() + ' views';
+  $('#k-views').title = views.toLocaleString('en-US') + ' views';
   // When a good part of the creators has no number for this period yet, the card says how many it's from, on the same line
   // if there's room and else below it (a few that were just added don't matter: then it's only in the tooltip)
   const cover = coverText(t), from = t.measured < n * 0.95 ? `<span class="kpi-cover"> <span>(${cover})</span></span>` : '';
@@ -202,9 +210,9 @@ function renderKpis() {
   }
   $('#k-subs-card').href = `#rankings?l=gains&k=subs&w=${w}`;
   $('#k-views-card').href = `#rankings?l=gains&k=views&w=${w}`;
-  setHtml($('#k-active'), yes.toLocaleString());
+  setHtml($('#k-active'), yes.toLocaleString('en-US'));
   setHtml($('#k-active-sub'), `${Math.round((yes / n) * 100)}%`);
-  activeTip = `${yes.toLocaleString()} active · ${rare.toLocaleString()} rarely · ${no.toLocaleString()} inactive. `;
+  activeTip = `${yes.toLocaleString('en-US')} active · ${rare.toLocaleString('en-US')} rarely · ${no.toLocaleString('en-US')} inactive. `;
   syncActiveCard();
   const pct = (x) => (x / n) * 100;
   setHtml($('#k-meter'), `<i style="width:${pct(yes)}%;background:var(--green)"></i><i style="width:${pct(rare)}%;background:var(--amber)"></i><i style="width:${pct(no)}%;background:var(--muted);opacity:.5"></i>`);
@@ -239,7 +247,7 @@ function renderMovers() {
   $('#movers-period').value = String(w);
   $('#movers-all').href = `#rankings?l=gains&k=${kind}&w=${w}`;
   const top = state.creators.filter((c) => !isGone(c)).map((c) => ({ c, d: delta(c) })).filter((x) => x.d != null && x.d > 0)
-    .sort((a, b) => b.d - a.d).slice(0, MOVERS_MAX);
+    .sort((a, b) => b.d - a.d || a.c._rank - b.c._rank).slice(0, MOVERS_MAX);
   const html = top.length ? top.map(({ c, d }, i) => `<a class="mover" href="${esc(creatorHref(c))}" data-creator="${esc(creatorKey(c))}" title="${esc(c.name)}: ${fmtG(d)} ${kind === 'subs' ? 'subscribers' : 'views'} in ${winLabel()}"><span class="mover-rank">#${i + 1}</span>${avatarHtml(c)}<span class="mover-name">${esc(c.name)}</span><span class="pill green">${fmtG(d)}</span></a>`).join('')
     : `<div class="mover-empty">No ${winLabel()} growth data yet. It builds up from the nightly updates.</div>`;
   if (list._html === html) return;   // the same creators and numbers as before
@@ -274,7 +282,7 @@ function renderUpdated() {
   // (until the list is there, or when it can't be loaded: the date of the numbers in the page itself)
   const text = state.updatedAt ? timeAgo(numbersFrom()) : el.textContent;
   if (el.textContent !== text) el.textContent = text; // runs every minute: only touch the page when it changes
-  $('#changelog-btn').title = (state.updatedAt ? 'Last updated ' + new Date(numbersFrom()).toLocaleString() + '. ' : '') + "Click for what's new";
+  $('#changelog-btn').title = (state.updatedAt ? 'Last updated ' + new Date(numbersFrom()).toLocaleString('en-US') + '. ' : '') + "Click for what's new";
 }
 
 /* ═══════════════ HIGHLIGHTS ═══════════════ */

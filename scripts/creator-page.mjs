@@ -1,6 +1,6 @@
 // The creator pages (c/<handle>.html): one small page per creator, so search engines can find "<name> subscribers"
 // and links shared on Discord / X get a preview card. They have no graphs: a button opens the creator on the main page
-// (#c=<channel id>), which has them. Their only script counts the visit (js/visits.js).
+// (#c=<channel id>), which has them. Their scripts count the visit (js/visits.js) and fetch what that button needs (AHEAD).
 // c/index.html ("All creators") links to every one of them. The other lists for search engines: scripts/list-pages.mjs.
 //
 // scripts/update-stats.mjs writes them every night (and uses the helpers here for the top 100 inside index.html).
@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TOP_LIST, SPANISH_LIST, WATCH_LIST, RUSSIAN_LIST, GILLA_LIST, isSpanish, isRussian, available, SOURCE, ytLogo } from './lists.mjs';
+import { TOP_LIST, SPANISH_LIST, WATCH_LIST, RUSSIAN_LIST, GILLA_LIST, STOPPED_LIST, SMALL_LIST, isSpanish, isRussian, available, SOURCE, ytLogo } from './lists.mjs';
 
 export const SITE_URL = 'https://channelranks.com/gorilla-tag/';
 export const CHANNEL_ID = /^UC[\w-]{22}$/;
@@ -139,11 +139,14 @@ export const breadcrumbs = (...steps) => ({ '@type': 'BreadcrumbList', itemListE
 const gain = (n) => (n > 0 ? `<b class="up">${fmtG(n)}</b>` : n < 0 ? `<b class="down">${fmtG(n)}</b>` : fmtG(n));
 const WINDOWS = [[1, '24 hours'], [7, '7 days'], [28, '28 days']];
 // Views the total lost in a window because videos were unlisted or deleted: what the gain has more than the total itself
-// (the nightly job leaves such a loss out of the gain). h: the creator's own history in v/<channel id>.json
+// (the nightly job leaves such a loss out of the gain; without a gain only the loss of more than half of them counts).
+// h: the creator's own history in v/<channel id>.json
 function viewsLost(c, h, days) {
   const gained = c[`viewGrowth${days}d`], now = (h?.views?.length || 0) - 1;
-  if (gained == null || c.totalViews == null) return 0;
-  const start = [0, 1, 2, 3].map((k) => h?.views?.[now - days - k]).find((x) => x != null), lost = start == null ? 0 : gained - (c.totalViews - start);
+  if (c.totalViews == null) return 0;
+  const start = [0, 1, 2, 3].map((k) => h?.views?.[now - days - k]).find((x) => x != null);
+  if (gained == null) return c.totalViews < start / 2 ? start - c.totalViews : 0;
+  const lost = start == null ? 0 : gained - (c.totalViews - start);
   return lost > 0 && lost >= 0.05 * Math.max(Math.abs(gained), lost) ? lost : 0;     // (a small one isn't worth a line, as on the site)
 }
 // "+2K in 7 days". Without a full week of history: the longest period there is. A creator added tonight has none
@@ -207,6 +210,17 @@ function about(c, p) {
   return `${isGone(c) ? 'It was' : "It's"} ${/^(?!uk)[aeiou]/i.test(kind) ? 'an' : 'a'} ${esc(kind)}${since}${count}.${c.videoCount === 0 ? '' : latest}`;
 }
 
+// The tracker's styles and scripts, fetched ahead once a creator's page is ready, so its main button opens faster. Not for
+// people who save data or have a very slow line, and not the list (it's big). The addresses with their ?v= come from
+// index.html: after a new version run this file (node scripts/creator-page.mjs), or the pages fetch the old ones until the
+// next nightly update.
+const AHEAD = (() => {
+  try {
+    const html = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'index.html'), 'utf8'), files = [...html.matchAll(/(?:src|href)="((?:js|css)\/[^"]+)"/g)].map((m) => m[1]);
+    return `<script>addEventListener('load',function(){var n=navigator.connection||{};if(!n.saveData&&!/2g/.test(n.effectiveType))${JSON.stringify(files)}.forEach(function(f){var l=document.createElement('link');l.rel='prefetch';l.as=/^css/.test(f)?'style':'script';l.href='../'+f;document.head.append(l)})})</script>\n`;
+  } catch { return ''; }
+})();
+
 // c: the creator with stats and picture · name: the page's own name (pageNames) · near: [{ name, title, subscribers }]
 // similar creators, alike: the same kind and language too · profile: what v/<channel id>.json has (handle, channel
 // start, recent videos); may be missing · twin: another creator has the same name · lists: the ones there are (lists.mjs)
@@ -235,12 +249,13 @@ export function creatorPage({ c, name, rank, total, near = [], alike = false, pr
 
   const card = (label, value, sub) => `<div><dt>${label}</dt><dd class="v">${value}</dd>${sub ? `<dd class="u">${sub}</dd>` : ''}</div>`;
   const typical = c.medianViews != null, empty = c.videoCount === 0 && 'no public videos';
+  const mostGone = WINDOWS.every(([d]) => c[`viewGrowth${d}d`] == null) && WINDOWS.some(([d]) => viewsLost(c, p.history, d));
   const cards = [
     card('Subscribers', fmtSubs(c.subscribers), recentGain(c, 'subGrowth')),
-    card('Total views', fmtN(c.totalViews), recentGain(c, 'viewGrowth')),
+    card('Total views', fmtN(c.totalViews), mostGone ? 'most videos were removed' : recentGain(c, 'viewGrowth')),
     card('Rank', '#' + full(rank), `of ${all} GTag YouTubers`),
     // channels without enough new videos have no typical number: their average over all videos instead
-    typical ? card('Views per new video', fmtN(c.medianViews), c.medianOf ? `typical, last ${plural(c.medianOf, 'upload')}` : 'typical')
+    typical ? card('Views per new video', fmtN(c.medianViews), c.medianOf ? `typical, last ${plural(c.medianOf, 'video')}` : 'typical')
       : card('Average per video', c.totalViews != null && c.videoCount ? fmtN(Math.round(c.totalViews / c.videoCount)) : '—', empty || 'views, all videos together'),
     card('Videos', c.videoCount == null ? '—' : full(c.videoCount), p.createdAt ? `since ${new Date(p.createdAt).getUTCFullYear()}` : ''),
     card('Last upload', c.lastUploadAt ? dateText(c.lastUploadAt) : '—', empty || (gone || c.uploads28d == null ? '' : `${full(c.uploads28d)}${c.uploadsCapped ? '+' : ''} in the last 28 days`)),
@@ -249,7 +264,7 @@ export function creatorPage({ c, name, rank, total, near = [], alike = false, pr
   const row = (label, key) => `<tr><th scope="row">${label}</th>${windows.map(([d]) => `<td>${gain(c[`${key}${d}d`])}</td>`).join('')}</tr>`;
   const growth = windows.length ? `<h2 id="g">Growth</h2>
 <table aria-labelledby="g"><thead><tr><td></td>${windows.map(([, label]) => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${row('Subscribers', 'subGrowth')}${row('Views', 'viewGrowth')}</tbody></table>
-${windows.some(([d]) => viewsLost(c, p.history, d)) ? '<p class="m">The total views went up less than this, because videos were unlisted or deleted. The growth leaves that out.</p>\n' : ''}` : '';
+${windows.some(([d]) => viewsLost(c, p.history, d)) ? '<p class="m">Videos were unlisted or deleted, which took views off the total. The growth leaves that out.</p>\n' : ''}` : '';
   const list = (heading, items, kind = '') => (items.length ? `<h2>${heading}</h2>\n<ul class="list${kind}">${items.map(([href, text, side]) => { const x = `<b>${esc(text)}</b><span>${side}</span>`; return href ? `<li><a href="${esc(href)}">${x}</a></li>` : `<li><div>${x}</div></li>`; }).join('\n')}</ul>\n` : '');
   const videos = list(newVideos, recent.map(([id, text, day, views]) => [gone ? '' : 'https://www.youtube.com/watch?v=' + id, text, [views && `${fmtN(views)} view${views === 1 ? '' : 's'}`, day && dateText(day)].filter(Boolean).join(' · ')]), ' vids');
   const l = languageOf(c), other = alike && l !== 'English' ? `${esc(l)}-language ` : '';
@@ -257,7 +272,9 @@ ${windows.some(([d]) => viewsLost(c, p.history, d)) ? '<p class="m">The total vi
   const similar = list(`${close ? 'Similar-sized' : 'More'} ${other}Gorilla Tag ${alike && c.type === 'shorts' ? 'Shorts channels' : other ? 'channels' : 'YouTubers'}`, near.map((n) => [n.name, n.title, `${fmtSubs(n.subscribers)} subscribers`]));
   const link = (where, text, lang) => (lists.has(where) ? `<a class="more" href="../${where}"${lang ? ` hreflang="${lang}" lang="${lang}"` : ''}>${text}<span aria-hidden="true"> →</span></a>\n` : '');
   const others = link(TOP_LIST, 'Most subscribed Gorilla Tag YouTubers') + link(WATCH_LIST, 'Gorilla Tag YouTubers to watch')
+    + (lists.get(SMALL_LIST)?.includes(c) ? link(SMALL_LIST, 'Small Gorilla Tag YouTubers to watch') : '')
     + (lists.get(GILLA_LIST)?.slice(0, 100).includes(c) ? link(GILLA_LIST, 'Gilla YouTubers') : '')
+    + (lists.get(STOPPED_LIST)?.slice(0, 50).includes(c) && !OWN[c.channelId] ? link(STOPPED_LIST, 'Gorilla Tag YouTubers who stopped uploading') : '')
     + (isSpanish(c) ? link(SPANISH_LIST, 'Youtubers de Gorilla Tag en español', 'es') : isRussian(c) ? link(RUSSIAN_LIST, 'Ютуберы Gorilla Tag на русском', 'ru') : '');
   // who it is and the main facts in one sentence, with the full numbers and their date: what search engines and AI
   // answers can quote. (Without any videos nothing shows what the channel is about, so it isn't called a YouTuber.)
@@ -268,9 +285,9 @@ ${windows.some(([d]) => viewsLost(c, p.history, d)) ? '<p class="m">The total vi
     : `${named} ${has} ${numbers} Gorilla Tag YouTubers in this tracker.`;
 
   const image = c.avatar && !gone && `<meta property="og:image" content="${esc(c.avatar)}"><meta property="og:image:alt" content="${esc(called)}'s YouTube profile picture"><meta name="twitter:card" content="summary">`;
-  return `${top({ title, short: `${called} – ChannelRanks`, desc, url, type: 'profile', image, ld, css: PAGE_CSS, total, page: 'creator page', id: c.channelId, robots: isEmpty(c) ? 'noindex' : undefined })}<div class="id">${c.avatar && !gone ? `<img onerror="this.remove()" src="${esc(c.avatar)}" alt="${esc(called)}'s profile picture" width="84" height="84" referrerpolicy="no-referrer">` : ''}<div><h1>${esc(shown)}</h1>
+  return `${top({ title, short: `${called} – ChannelRanks`, desc, url, type: 'profile', image, ld, css: PAGE_CSS, total, page: 'creator page', id: c.channelId, robots: isEmpty(c) ? 'noindex' : undefined }).replace('</head>', () => AHEAD + '</head>')}<div class="id">${c.avatar && !gone ? `<img onerror="this.remove()" src="${esc(c.avatar)}" alt="${esc(called)}'s profile picture" width="84" height="84" referrerpolicy="no-referrer">` : ''}<div><h1>${esc(shown)}</h1>
 ${handle || also.length ? `<p class="m">${[esc(handle), also.length && `also known as ${esc(also.join(' and '))}`].filter(Boolean).join(' · ')}</p>` : ''}
-<p class="tags"><span>${TYPE[c.type] || TYPE.regular}</span>${l && `<span>${esc(l)}</span>`}${UPLOADS[c.uploading] && !gone && !(c.uploading === 'no' && c.uploads28d) ? `<span>${UPLOADS[c.uploading]}</span>` : ''}${gone ? '<span class="x">Unavailable</span>' : ''}</p></div></div>
+<p class="tags"><span>${TYPE[c.type] || TYPE.regular}</span>${l && `<span>${esc(l)}</span>`}${UPLOADS[c.uploading] && !gone && !(c.uploading === 'no' && c.uploads28d) ? `<span>${UPLOADS[c.uploading]}</span>` : c.uploading === 'no' && c.movedOn && !gone ? '<span>Moved on to other videos</span>' : ''}${gone ? '<span class="x">Unavailable</span>' : ''}</p></div></div>
 <p class="say">${say}</p>
 <p class="say">${about(c, p)}</p>
 ${gone ? `<p class="note">YouTube can't find this channel${c.goneSince ? ` since ${dateText(c.goneSince)}` : ''} (deleted, terminated or hidden). The numbers are from before that.</p>\n` : ''}<dl class="cards">
@@ -295,22 +312,22 @@ section{content-visibility:auto;contain-intrinsic-size:auto 1200px}h2{scroll-mar
 @media(max-width:560px){h1{font-size:23px}li>*{padding:9px 0}section{contain-intrinsic-size:auto 4150px}}`;
 export function allCreatorsPage(ranked, names, lists = new Map()) {
   const all = full(ranked.length), url = SITE_URL + 'c/', biggest = ranked[0], size = 100;
-  const title = `List of all ${all} Gorilla Tag YouTubers | ChannelRanks`;
+  const title = `List of all ${all} Gorilla Tag YouTubers: names and ranks`;
   const desc = `Every Gorilla Tag YouTuber in the tracker, starting with ${biggest.name} (${fmtSubs(biggest.subscribers)} subscribers): rank, subscribers and a page ${ranked.some((c) => c.subGrowth1d != null || c.subGrowth7d != null) ? 'with daily growth ' : ''}for each of them.`;
-  const links = [[TOP_LIST, 'most subscribed'], [WATCH_LIST, 'YouTubers to watch'], [GILLA_LIST, 'Gilla YouTubers'], [SPANISH_LIST, 'en español', 'es'], [RUSSIAN_LIST, 'на русском', 'ru']]
+  const links = [[TOP_LIST, 'most subscribed'], [WATCH_LIST, 'YouTubers to watch'], [SMALL_LIST, 'small YouTubers to watch'], [GILLA_LIST, 'Gilla YouTubers'], [STOPPED_LIST, 'who stopped uploading'], [SPANISH_LIST, 'en español', 'es'], [RUSSIAN_LIST, 'на русском', 'ru']]
     .filter(([where]) => lists.has(where)).map(([where, text, lang]) => `<a class="in" href="../${where}"${lang ? ` hreflang="${lang}" lang="${lang}"` : ''}>${text}</a>`);
   const ld = [{ '@type': 'CollectionPage', '@id': url, url, name: title, isPartOf: WEBSITE, mainEntity: { '@type': 'ItemList', name: 'Gorilla Tag YouTubers by subscribers', numberOfItems: ranked.length, itemListOrder: 'https://schema.org/ItemListOrderDescending' } }, breadcrumbs(['All creators', url])];
   const row = (c, rank) => { const name = names.get(c.channelId), text = `<i>${full(rank)}</i><b>${esc(c.name)}</b><span>${fmtSubs(c.subscribers)}</span>`; return `<li>${name ? `<a href="${name}">${text}</a>` : `<div>${text}</div>`}`; };
   const starts = ranked.map((_, i) => i).filter((i) => i % size === 0), at = newest(ranked);
   return `${top({ title, short: `List of all ${all} Gorilla Tag YouTubers`, desc, url, type: 'website', ld, css: LIST_CSS, total: ranked.length, page: 'all creators' })}<h1>List of Gorilla Tag YouTubers</h1>
-<p class="m">All ${all} of them, biggest first${at ? `, with numbers from ${dateText(at)}` : ''}. Open one for growth, recent videos and similar creators.${links.length ? ` Shorter lists: ${links.join(', ')}.` : ''}</p>
+<p class="m">The names of all ${all}, biggest first${at ? `, with numbers from ${dateText(at)}` : ''}. Open one for growth, recent videos and similar creators.${links.length ? ` Shorter lists: ${links.join(', ')}.` : ''}</p>
 <form action="../" role="search"><input type="search" name="q" aria-label="Search by name" placeholder="Search by name…" autocomplete="off"><button class="btn p">Search</button></form>
 <nav aria-label="Jump to a rank">${starts.map((i) => `<a href="#r${i + 1}">${full(i + 1)}</a>`).join('')}</nav>
 ${starts.map((i) => `<section aria-labelledby="r${i + 1}"><h2 id="r${i + 1}">${full(i + 1)} to ${full(Math.min(i + size, ranked.length))}</h2>
 <ol start="${i + 1}">
 ${ranked.slice(i, i + size).map((c, k) => row(c, i + k + 1)).join('\n')}
 </ol></section>`).join('\n')}
-<footer>${ytLogo('../')}${SOURCE.en} YouTube rounds subscriber counts. ${COUNTED}</footer>
+<footer>${ytLogo('../')}${SOURCE.en} YouTube rounds subscriber counts. ${COUNTED} Another game: <a href="/geometry-dash/">Geometry Dash YouTubers</a>.</footer>
 </main></body></html>
 `;
 }
@@ -382,13 +399,13 @@ export function writeSitemap(file, pages, day = new Date().toISOString().slice(0
 // Run by hand: rebuild the pages from the last nightly update
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const { creators } = JSON.parse(fs.readFileSync(path.join(root, 'backups', 'tracker-data.json'), 'utf8'));
+  const { creators, updatedAt } = JSON.parse(fs.readFileSync(path.join(root, 'backups', 'tracker-data.json'), 'utf8'));
   const profiles = new Map();
   for (const c of creators) { try { profiles.set(c.channelId, JSON.parse(fs.readFileSync(path.join(root, 'v', c.channelId + '.json'), 'utf8'))); } catch { /* made by the next nightly update */ } }
   const to = process.argv[2] ? path.resolve(process.argv[2]) : root;
   // (no "await" here: that file needs this one to be finished first)
-  import('./list-pages.mjs').then(({ writeListPages }) => {
+  Promise.all([import('./list-pages.mjs'), import('./game.mjs')]).then(([{ writeListPages }, { writeGame }]) => {
     const pages = writeCreatorPages(path.join(to, 'c'), creators, profiles);
-    writeSitemap(path.join(to, 'sitemap.xml'), [{ path: '', changed: true }, ...writeListPages(to, creators, profiles), ...pages]);
+    writeSitemap(path.join(to, 'sitemap.xml'), [{ path: '', changed: true }, writeGame(to, { updatedAt, creators }), ...writeListPages(to, creators, profiles), ...pages]);
   });
 }

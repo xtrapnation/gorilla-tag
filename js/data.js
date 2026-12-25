@@ -146,6 +146,7 @@ function afterDataChange() {
   renderLangFilter();
   renderPeriodNote();
   render();
+  if (state.favOnly) renderFavNews();
   if (state.view === 'milestones') renderMilestones();
   else if (state.view === 'rankings') renderRankings();
   else if (state.view === 'uploads') renderUploads();
@@ -154,21 +155,19 @@ function afterDataChange() {
 function renderCounts() {
   const n = state.creators.length;
   if (!n) return;
-  $('#brand-count').textContent = n >= 100 ? `${(Math.floor(n / 100) * 100).toLocaleString()}+` : n.toLocaleString();
-  $('#search').placeholder = state.favOnly ? 'Search your favourites…' : `Search ${n.toLocaleString()} creators…`;
+  $('#brand-count').textContent = n >= 100 ? `${(Math.floor(n / 100) * 100).toLocaleString('en-US')}+` : n.toLocaleString('en-US');
+  $('#search').placeholder = state.favOnly ? 'Search your favourites…' : `Search ${n.toLocaleString('en-US')} creators…`;
 }
 // ── Rank movement over the chosen period ──
-// Compared only among creators that have growth for the period (so newly added channels don't make
-// everyone else look like they dropped). Ties broken by views, like the rank itself.
+// Counted among everyone, like the rank itself. A creator without a number for the period goes by their longest known
+// gain before it, or else by today's count, so newly added channels don't make others look like they dropped. Only
+// creators with a number for the period get an arrow.
 function computeRankDeltas() {
-  const sub = (c) => c[`subGrowth${winKey()}d`], view = (c) => c[`viewGrowth${winKey()}d`];
-  const old = state.creators.filter((c) => c.subscribers != null && sub(c) != null);
-  const order = (s, v) => [...old].sort((a, b) => s(b) - s(a) || v(b) - v(a) || a.id - b.id);
-  const now = order((c) => c.subscribers, (c) => c.totalViews || 0);
-  const before = order((c) => c.subscribers - sub(c), (c) => (c.totalViews || 0) - (view(c) || 0));
+  const w = winKey(), gain = (c, k) => c[`${k}${w}d`] ?? (w === 28 ? c[k + '7d'] : null) ?? c[k + '1d'] ?? 0;
+  const before = state.creators.filter((c) => c._rank).map((c) => ({ c, subs: c.subscribers - gain(c, 'subGrowth'), views: (c.totalViews || 0) - gain(c, 'viewGrowth') }))
+    .sort((a, b) => b.subs - a.subs || b.views - a.views || a.c.id - b.c.id);
   state.creators.forEach((c) => (c._rankDelta = null));
-  now.forEach((c, i) => (c._rNow = i));
-  before.forEach((c, i) => (c._rankDelta = i - c._rNow));
+  before.forEach(({ c }, i) => { if (c[`subGrowth${w}d`] != null) c._rankDelta = i + 1 - c._rank; });
 }
 const rankDeltaHtml = (c) => (c._rankDelta ? `<span class="rk-d ${c._rankDelta > 0 ? 'up' : 'down'}" title="${c._rankDelta > 0 ? 'Up' : 'Down'} ${Math.abs(c._rankDelta)} place${Math.abs(c._rankDelta) === 1 ? '' : 's'} in the last ${winLabel()}">${c._rankDelta > 0 ? '▲' : '▼'}${Math.abs(c._rankDelta)}</span>` : '');
 const rankCellHtml = (c) => { const r = c._rank; return `<span class="rank${r && r <= 3 ? ' r' + r : ''}">${r ?? '—'}</span>${rankDeltaHtml(c)}`; };
@@ -201,7 +200,7 @@ function findCreator(key) {
 function nightTime() {
   const day = new Date().toISOString().slice(0, 10), hour = (t) => Number(new Date(t).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' }));
   const t = [7, 8].map((h) => Date.parse(`${day}T0${h}:35:00Z`)).find((x) => hour(x) === 0);      // (summer and winter time)
-  return new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 if ($('#night-at')) $('#night-at').textContent = `around ${nightTime()} your time`;     // in the Legend (not in an older copy of the page)
 // ── "This period fills in on …" banner ──

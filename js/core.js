@@ -17,8 +17,10 @@ const CONFIG = {
   highlightsUrl: 'backups/highlights.json',  // top uploads this week + biggest days
   candidatesUrl: 'backups/candidates.json',  // channels the nightly search found, for the owner to review
   changesUrl: 'backups/auto-changes.json',   // names / upload statuses the nightly job changed
-  driftUrl: 'backups/drift.json',            // tracked channels that may not be mostly GTag any more
-  labelsUrl: 'backups/label-fixes.json',      // language labels that look wrong, for the owner to check (written by hand)
+  driftUrl: 'backups/drift.json',            // tracked channels that may not be mostly GTag any more, Inactive ones that make GTag again, and Shorts / Longform labels that look wrong
+  quotaUrl: 'backups/quota.json',            // YouTube units used per night, for the owner
+  quotaOther: ['Geometry Dash', '/geometry-dash/backups/quota.json'],   // the other tracker has the same 10,000 a day
+  labelsUrl: 'backups/label-fixes.json',      // other labels that look wrong, for the owner to check (written by hand)
   localKey: 'gtag-tracker-local',           // ⚙️ must be unique per site (all sites on channelranks.com share storage)
   localAtKey: 'gtag-tracker-at',            // ⚙️ when that copy's stats were made (read by the script at the top of index.html)
   themeKey: 'gd-theme',
@@ -48,6 +50,7 @@ const YT = 'https://www.googleapis.com/youtube/v3';
 
 // Newest first. The header button shows the first version. date = when it went live (YYYY-MM-DD), shown in the "What's new" list.
 const UPDATES = [
+  { version: '1.2', date: '2026-12-26', text: 'Every day has a new game: who has more subscribers? Favourites start with their newest videos, can be taken to another device with a link, and show when somebody uploaded since you last looked. A creator, two creators side by side or your favourites become a picture to post. A creator\'s window shows similar channels and the next milestone, and links to a creator open faster. Top uploads shows one video per creator, no live streams, and has a switch between Gorilla Tag and Gilla. New lists: small YouTubers to watch, and YouTubers who stopped uploading. On phones a window closes when you pull it down.' },
   { version: '1.1', date: '2026-12-25', text: 'Now with 1,300+ creators. Top uploads shows big pictures, and a creator opens with their videos first. Compare and Favourites suggest creators to start with. Search copes with typing mistakes. On phones the search box comes first and all filters are behind one button. There is a button to the Gorilla Tag tracker. Graphs show the last 7 or 28 days. The tracker has a new name and logo.' },
   { version: '1.0', date: '2026-12-23', text: 'The Gorilla Tag tracker is here: subscribers, views, daily growth, rankings, top uploads, compare and milestones. Channels that make Gilla videos are in it too.' },
 ];
@@ -55,9 +58,12 @@ const UPDATES = [
 const LANG_CODES = { english: 'EN', spanish: 'ES', russian: 'RU', vietnamese: 'VI', german: 'DE', polish: 'PL', french: 'FR', japanese: 'JA', portuguese: 'PT', korean: 'KO', indonesian: 'ID', finnish: 'FI', italian: 'IT', turkish: 'TR', arabic: 'AR' };
 // 'no' is shown as Inactive (the stored value stays 'no')
 const UPLOAD = { yes: 'Active', rare: 'Rarely', no: 'Inactive' };
+// marked as stopped, but the nightly update still sees uploads, about other things (movedOn)
+const statusName = (c) => (c.uploading === 'no' && c.movedOn ? 'Moved on' : UPLOAD[c.uploading] || '—');
+const statusHtml = (c) => `<span class="status ${esc(c.uploading)}"${c.uploading === 'no' && c.movedOn ? ' title="Still uploads, but hardly any Gorilla Tag videos any more"' : ''}><i></i>${statusName(c)}</span>`;
 const STAT_FIELDS = ['subscribers', 'totalViews', 'fetchedAt',
   'videoCount', 'uploads1d', 'uploads7d', 'uploads28d', 'uploadsCapped', 'uploads120d', 'lastUploadAt',
-  'medianViews', 'medianOf', 'uploadWeeks', 'goneSince', 'goneChecks', 'addedAt', 'handle',
+  'medianViews', 'medianOf', 'uploadWeeks', 'movedOn', 'goneSince', 'goneChecks', 'addedAt', 'handle',
   'subGrowth1d', 'subGrowth7d', 'subGrowth28d', 'viewGrowth1d', 'viewGrowth7d', 'viewGrowth28d'];
 const RECENT_PAGES = 20; // up to 1,000 recent videos per channel when counting uploads in the last 28 days
 
@@ -137,7 +143,8 @@ const langCode = (c) => LANG_CODES[langKey(c)] || langKey(c).slice(0, 2).toUpper
 const AV_HOST = 'https://yt3.ggpht.com/', AV_TAIL = '-c-k-c0x00ffffff-no-rj';
 const avatarUrl = (u) => (!u ? '' : /^https?:/.test(u) ? u : AV_HOST + u + '=s240' + AV_TAIL);
 const packAvatar = (u) => { const m = /^https:\/\/yt3\.(?:ggpht|googleusercontent)\.com\/([^=?#]+)=s\d+-c-k-c0x00ffffff-no-rj$/.exec(u || ''); return m ? m[1] : u; };
-const smallAvatar = (u) => (u ? avatarUrl(u).replace(/=s\d+-/, '=s88-') : '');
+// (-l80: the same picture, about 40% smaller. The nightly job writes the same address in the ready-made rows)
+const smallAvatar = (u) => (u ? avatarUrl(u).replace(/=s\d+-(.*)$/, '=s88-$1-l80') : '');
 
 // 1.5K, 12K, 3.4M. Each unit starts where the one below would round up to a thousand: 999,500 is "1M", never "1000K".
 // (scripts/creator-page.mjs writes numbers the same way)
@@ -202,5 +209,5 @@ function toast(text, kind = '', ms = 0) {
   setTimeout(() => el.remove(), Math.max(ms, kind === 'err' ? 7000 : 3500, text.length * 80));     // long ones stay long enough to read
   return el;
 }
-const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
+const plural = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
 function setSync(s) { $('#sync-dot').className = 'sync-dot ' + s; }

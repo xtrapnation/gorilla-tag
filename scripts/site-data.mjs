@@ -9,6 +9,7 @@
 //                          newest milestones and this week's most watched longform videos
 //   data/names.json        for the search box there: every creator's name, page and subscribers, in the order of the ranks
 //   v/<channel id>.json    "history": that creator's own daily numbers and rank (graphs, growth table)
+//                          "c": their line of the list, so a link to them opens before the list is there (js/app.js)
 //
 // scripts/update-stats.mjs calls this every night. If something goes wrong the packed list is deleted instead of
 // left out of date: the site then uses backups/tracker-data.json, just slower.
@@ -25,6 +26,7 @@ const require = createRequire(import.meta.url);
 const GDPack = require('../js/pack.js');
 const GDMilestones = require('../js/milestones.js');
 import { rankCreators, pageNames } from './creator-page.mjs';
+import { isStream } from './lists.mjs';
 
 const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
 const isGone = (c) => (c.goneChecks || 0) >= 2;
@@ -83,6 +85,9 @@ export function creatorHistories(creators, { daily, fixes }) {
   }
   return out;
 }
+
+// Every creator's own line of the list, with their rank: Map of channel id → the creator (nobody without a subscriber count)
+export const ownLines = (creators) => new Map(rankCreators(creators).map((c, i) => [c.channelId, { ...c, avatar: c.avatar ? packAvatar(c.avatar) : undefined, _rank: i + 1 }]).filter(([id]) => id));
 
 // The newest milestones, newest first: [[channel id, milestone, day], …]. Only a new highest count can pass one, so
 // dipping under and back over doesn't count twice. Keeps enough for the list with all sizes and the 50K+ list.
@@ -164,9 +169,9 @@ export function writeFront(dataDir, { updatedAt, creators }, { events = [] } = {
   const who = (c) => ({ name: c.name, page: page(c), pic: c.avatar ? packAvatar(c.avatar) : '' });
   const top = ranked.map((c, i) => ({ rank: i + 1, ...who(c), subs: c.subscribers, gone: isGone(c) })).filter((x) => !x.gone).slice(0, 10).map(({ gone, ...x }) => x);
   const milestones = events.filter(([id, m]) => GDMilestones.announceable(m) && byId.has(id)).slice(0, 8).map(([id, m, day]) => ({ ...who(byId.get(id)), subs: m, day }));
-  // one video per creator; Shorts are left out because their pictures are upright
+  // one video per creator. Without Shorts (their pictures are upright), live streams, and creators marked as not making the game any more
   const seen = new Set(), week = Date.parse(updatedAt) - 7 * 864e5;
-  const videos = topUploads.filter((v) => v.dur > 180 && v.at >= week && byId.has(v.c)).sort((a, b) => b.views - a.views).filter((v) => !seen.has(v.c) && seen.add(v.c)).slice(0, 4)
+  const videos = topUploads.filter((v) => v.dur > 180 && !isStream(v) && v.at >= week && byId.has(v.c) && byId.get(v.c).uploading !== 'no').sort((a, b) => b.views - a.views).filter((v) => !seen.has(v.c) && seen.add(v.c)).slice(0, 4)
     .map((v) => ({ id: v.v, title: v.t, name: byId.get(v.c).name, page: page(byId.get(v.c)), views: v.views, at: v.at }));
   return writeFile(path.join(dataDir, 'front.json'), { updatedAt, creators: creators.length, top, milestones, videos })
     + writeFile(path.join(dataDir, 'names.json'), { updatedAt, list: ranked.map((c) => (isGone(c) ? 0 : [c.name, page(c), c.subscribers])) });
@@ -181,11 +186,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   console.log('data/avatars.json   ', kb(writePictures(data, nightly)));
   console.log('data/milestones.json', kb(writeMilestones(data, nightly.creators, history)));
   console.log('data/front.json and names.json', kb(writeFront(data, nightly, readJson(path.join(data, 'milestones.json'), {}), readJson(path.join(backups, 'highlights.json'), {}).topUploads)));
-  let n = 0;
+  const lines = ownLines(nightly.creators); let n = 0;
   for (const [id, h] of creatorHistories(nightly.creators, history)) {
     const file = path.join(root, 'v', id + '.json'), prof = readJson(file, null);
     if (!prof) continue;    // made by the next nightly update
-    const json = JSON.stringify({ ...prof, history: h });
+    const json = JSON.stringify({ ...prof, history: h, c: lines.get(id) });
     if (json !== fs.readFileSync(file, 'utf8')) { fs.writeFileSync(file, json); n++; }
   }
   console.log(`v/*.json              ${n} updated`);

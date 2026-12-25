@@ -19,6 +19,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { spend, refused, saveUnits } from './units.mjs';
+import { isStream } from './lists.mjs';
 
 const PROJECT = process.env.FS_PROJECT || 'gd-yt-tracker';
 const ROOT = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
@@ -61,16 +63,18 @@ function fromFs(v) {
 }
 
 // ── YouTube ───────────────────────────────────────────────
-export let units = 0;
-export async function yt(pathAndQuery, cost = 1) {
+// what the units go to now, for the owner (scripts/units.mjs): 'suggested', 'found' (by the weekly search) or 'recheck'
+export let units = 0, use = /import\.mjs$/.test(process.argv[1]) ? 'import' : 'suggested';
+export async function yt(pathAndQuery) {
+  const kind = pathAndQuery.startsWith('search?') ? 'search' : use;
   for (let a = 1; a <= 3; a++) {
-    units += cost;
+    spend(kind); if (kind !== 'search') units++;
     try {
       const r = await fetch(`${YT}/${pathAndQuery}&key=${YT_KEY}`, { signal: AbortSignal.timeout(15000) });
       const j = await r.json();
       if (j.error) {
         const reason = j.error.errors?.[0]?.reason || '';
-        if (/quota/i.test(reason)) throw Object.assign(new Error('YouTube quota exceeded'), { fatal: true });
+        if (/quota/i.test(reason)) { refused(kind); throw Object.assign(new Error('YouTube quota exceeded'), { fatal: true }); }
         if (r.status === 404 || /notFound/i.test(reason)) return { items: [] };
         throw new Error(j.error.message);
       }
@@ -204,6 +208,30 @@ export async function checkChannel(ch, now, pages = 1) {
 }
 export const looksGD = (r) => r.videos >= 3 && ((r.gdViews >= 0.5 && r.gdUploads >= 0.4) || (r.nameGD && r.gdUploads >= 0.5 && r.gdViews >= 0.3));
 
+// The newest videos of a tracked channel, as the nightly update stored them (v/<channel id>.json): [id, title, date, views, seconds]
+const profileOf = (id) => { try { return JSON.parse(fs.readFileSync(path.join(path.dirname(OUT), '../v', id + '.json'), 'utf8')); } catch { return {}; } };
+// Those have titles only, no tags, so just the words that say it clearly
+const aboutGame = (title) => STRONG_WORDS.test(title) && !aboutAnother(title) && !GOOGLES_TAG.test(title);
+// Somebody set this creator to Inactive by hand, and nothing looks at that again. Are at least half of their newest videos about the
+// game, and half of the ones from the last 90 days? → what the owner's Review says about it, else null
+function backAgain(c, now) {
+  const vids = (profileOf(c.channelId).videos || []).filter((v) => typeof v?.[1] === 'string'), ours = vids.filter((v) => aboutGame(v[1]));
+  const recent = (list) => list.filter((v) => now - v[2] < 90 * DAY).length;
+  if (!recent(ours) || ours.length < vids.length / 2 || recent(ours) < recent(vids) / 2) return null;
+  return { channelId: c.channelId, name: c.name, count: ours.length, of: vids.length, title: ours[0][1].slice(0, 90), at: ours[0][2] };
+}
+
+// The label says Shorts or Longform. Do the stored videos say the other one? Only when it's clear: at least 8 of them, and four in five
+// of the videos and of their views are up to 60 seconds (Shorts) or over 3 minutes (Longform). Streams are left out (isStream).
+function otherType(c) {
+  const all = (profileOf(c.channelId).videos || []).filter((v) => v?.[4] > 0), vids = all.filter((v) => !isStream({ t: String(v[1]), dur: v[4] }));
+  if (vids.length < 8) return null;
+  const from = c.type === 'shorts' ? 'shorts' : 'regular', to = from === 'shorts' ? 'regular' : 'shorts', views = (list) => list.reduce((n, v) => n + (v[3] || 0), 0);
+  const fit = vids.filter((v) => (to === 'shorts' ? v[4] <= 60 : v[4] > 180));
+  if (fit.length < vids.length * 0.8 || views(fit) < views(vids) * 0.8) return null;
+  return { channelId: c.channelId, name: c.name, field: 'type', from, to, why: `${fit.length} of ${vids.length} videos are ${to === 'shorts' ? 'up to 60 seconds' : 'over 3 minutes'}${vids.length < all.length ? ' (streams not counted)' : ''}.` };
+}
+
 // The weekly search: popular GTag videos of the last 7 days, in the languages GTag YouTube is big in
 const SEARCHES = [
   ['gorilla tag', ''], ['gorilla tag vr', ''], ['gorilla tag shorts', ''], ['gtag', ''], ['gorilla tag funny', ''], ['gorilla tag update', ''],
@@ -265,17 +293,22 @@ async function main() {
 
   // 2. weekly YouTube search (also re-checks the channels still waiting for review)
   const lastSearch = Date.parse(prev.lastSearchAt || 0) || 0;
-  const doSearch = process.env.SEARCH === '1' || now - lastSearch > 6.5 * DAY;
+  let doSearch = process.env.SEARCH === '1' || now - lastSearch > 6.5 * DAY;
   if (doSearch) {
+    use = 'found';
     const after = new Date(now - 7 * DAY).toISOString();
     for (const [q, lang] of SEARCHES) {
       try {
-        const j = await yt(`search?part=snippet&type=video&maxResults=50&order=viewCount&publishedAfter=${after}&q=${encodeURIComponent(q)}${lang ? '&relevanceLanguage=' + lang : ''}`, 100);
+        const j = await yt(`search?part=snippet&type=video&maxResults=50&order=viewCount&publishedAfter=${after}&q=${encodeURIComponent(q)}${lang ? '&relevanceLanguage=' + lang : ''}`);
         for (const it of j.items || []) {
           const id = it.snippet?.channelId;
           if (id && !tracked.has(id) && !dismissed.has(id) && !toCheck.has(id)) toCheck.set(id, { source: 'search', foundAt: new Date(now).toISOString() });
         }
-      } catch (e) { if (e.fatal) throw e; console.log(`Search "${q}" failed: ${e.message}`); }
+      } catch (e) {
+        // (the searches have a limit of their own: the rest goes on, and the search gets another try tomorrow)
+        if (e.fatal) { console.log("::warning::YouTube's searches for today are used up, so the weekly search for new channels isn't complete"); doSearch = false; break; }
+        console.log(`Search "${q}" failed: ${e.message}`);
+      }
       await sleep(200);
     }
     for (const [key, c] of keep) if (c.channelId && !toCheck.has(c.channelId)) toCheck.set(c.channelId, { source: c.source, note: c.note, foundAt: c.foundAt });
@@ -309,7 +342,7 @@ async function main() {
   let added = 0, rejected = 0;
   for (const { id, it, meta } of queue) {
     const ch = { id, title: it.snippet?.title || '', handle: it.snippet?.customUrl || '', description: it.snippet?.description || '' };
-    let r;
+    let r; use = meta.source === 'visitor' ? 'suggested' : 'found';
     try { r = await checkChannel(ch, now); } catch (e) { if (e.fatal) throw e; continue; }
     for (const s of meta.from || []) { keep.delete(urlKey(s)); dealtWith(s); }
     const subs = parseInt(it.statistics?.subscriberCount) || 0;
@@ -348,7 +381,7 @@ async function main() {
   const todayBucket = Math.floor(now / DAY) % 30;
   const todays = creators.filter((c) => c.channelId && bucket(c.channelId) === todayBucket);
   const flagged = new Map((driftPrev.flagged || []).filter((x) => tracked.has(x.channelId) && !dismissed.has('drift:' + x.channelId)).map((x) => [x.channelId, x]));
-  let driftChecked = 0;
+  let driftChecked = 0; use = 'recheck';
   for (const c of todays) {
     let r;
     try { r = await checkChannel({ id: c.channelId, title: c.name || '', handle: (/@([^/?#]+)/.exec(c.url || '') || [])[1] || '', description: '' }, now); }
@@ -362,7 +395,13 @@ async function main() {
         nonGd: r.nonGd || [], sample: r.sample || [], checkedAt: new Date(now).toISOString() });
     }
   }
-  fs.writeFileSync(DRIFT, JSON.stringify({ updatedAt: new Date(now).toISOString(), flagged: [...flagged.values()].filter(fresh) }) + '\n');
+  // …and the other way round: Inactive by hand, but making GTag again. Every night anew, from the stored videos (no YouTube calls).
+  // Not the flagged ones: there most of the last 50 videos are something else. "Keep" in Review adds back:<channelId> to reviewDismissed.
+  const back = creators.filter((c) => c.channelId && c.uploading === 'no' && c.uploadingMode !== 'auto' && !flagged.has(c.channelId) && !dismissed.has('back:' + c.channelId)).map((c) => backAgain(c, now)).filter(Boolean);
+  // Shorts / Longform labels the videos contradict, the same way. "Keep" adds type:<channelId>. The label itself is only changed by the owner.
+  const types = creators.filter((c) => c.channelId && !dismissed.has('type:' + c.channelId)).map(otherType).filter(Boolean);
+  fs.writeFileSync(DRIFT, JSON.stringify({ updatedAt: new Date(now).toISOString(), flagged: [...flagged.values()].filter(fresh), back, types }) + '\n');
+  console.log(`Marked inactive, but making GTag again: ${back.length}. Shorts / Longform labels that look wrong: ${types.length}`);
   console.log(`Drift check: ${driftChecked} tracked channels rechecked, ${flagged.size} flagged as maybe not GTag any more`);
 
   // Who was looked at for the first list of a new tracker (scripts/import.mjs): after 30 days only that and the answer, no numbers
@@ -388,4 +427,4 @@ async function clearHandled() {
   console.log(`Cleared ${names.length} suggestions that were dealt with`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) (CLEAR ? clearHandled() : main()).catch((e) => { console.error('FAILED:', e.message); process.exit(1); });
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) (CLEAR ? clearHandled() : main()).then(() => saveUnits(path.dirname(OUT)), (e) => { console.error('FAILED:', e.message); saveUnits(path.dirname(OUT)); process.exit(1); });

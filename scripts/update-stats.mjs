@@ -7,6 +7,7 @@
 //   backups/tracker-data.json   everything incl. stats (what the site shows), written here every night
 //   backups/history.json        daily subs/views of the last 30 nights → 24h/7d/28d growth + graphs
 //   backups/highlights.json     this week's top uploads + biggest single days
+//   backups/quota.json          YouTube units used per night (scripts/units.mjs)
 //   backups/auto-changes.json   names / upload statuses this job changed (shown to the owner on the site)
 //   data/, v/                   smaller files only the website uses, made from the ones above (scripts/site-data.mjs)
 //   c/                          one page per creator for search engines (scripts/creator-page.mjs)
@@ -39,7 +40,9 @@ import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { CHANNEL_ID, isGone, esc, fmtN, fmtSubs, fmtG, ytLink, rankCreators, pageNames, writeCreatorPages, writeSitemap } from './creator-page.mjs';
 import { writeListPages, listLinks } from './list-pages.mjs';
-import { available } from './lists.mjs';
+import { writeGame, GAME } from './game.mjs';
+import { available, isStream, UPLOAD_GAMES, aboutTheGame } from './lists.mjs';
+import { spend, refused, saveUnits } from './units.mjs';
 
 const PROJECT = process.env.FS_PROJECT || 'gd-yt-tracker';
 const DOC = process.env.FS_DOC || 'games/gorilla-tag';
@@ -92,7 +95,7 @@ const avatarUrl = (u) => (!u ? '' : /^https?:/.test(u) ? u : AV_HOST + u + '=s24
 const DEAD_FIELDS = ['handle', 'prevSubscribers', 'prevTotalViews', 'prevFetchedAt', 'growth30', 'views30'];
 // Stats: kept in the nightly backup file, not in Firestore (see the top of this file)
 const STAT_KEYS = ['subscribers', 'totalViews', 'videoCount', 'fetchedAt', 'uploads1d', 'uploads7d', 'uploads28d', 'uploadsCapped',
-  'uploads120d', 'lastUploadAt', 'medianViews', 'medianOf', 'uploadWeeks', 'goneSince', 'goneChecks', 'addedAt', 'subGrowth1d', 'subGrowth7d', 'subGrowth28d', 'viewGrowth1d', 'viewGrowth7d', 'viewGrowth28d'];
+  'uploads120d', 'lastUploadAt', 'medianViews', 'medianOf', 'uploadWeeks', 'movedOn', 'goneSince', 'goneChecks', 'addedAt', 'subGrowth1d', 'subGrowth7d', 'subGrowth28d', 'viewGrowth1d', 'viewGrowth7d', 'viewGrowth28d'];
 const settingsOnly = (f) => {
   for (const k of [...STAT_KEYS, ...DEAD_FIELDS, 'avatar']) delete f[k];
   if (f.sbUrl && !f.sbUrl.stringValue) delete f.sbUrl;
@@ -130,7 +133,7 @@ function ontoNewest(list, entries, makeEntry) {
 // Banner, @handle, when the channel was made, its recent videos and its own history (graphs). One small file per
 // creator so the site only downloads it when someone opens that creator. Channels not read tonight keep last
 // night's details; the history is tonight's for everyone. Returns a Map of channel id → what's in the file.
-function writeProfiles(dir, entries, now, histories) {
+function writeProfiles(dir, entries, now, histories, lines) {
   fs.mkdirSync(dir, { recursive: true });
   const keep = new Set(), profiles = new Map(); let written = 0;
   for (const e of entries) {
@@ -139,7 +142,9 @@ function writeProfiles(dir, entries, now, histories) {
     const file = path.join(dir, e.id + '.json');
     if (e.later && !fs.existsSync(file)) continue;   // added while this ran: nothing is known about its videos yet
     const old = e.forget ? {} : readJson(file, {});
+    const before = (Array.isArray(old.videos) ? old.videos : []).filter((v) => v?.[0] && !neverStarted({ at: v[2], views: v[3], dur: v[4] }, now));
     const p = e.profile || {}, fresh = now - (old.videosAt || 0) < 25 * 864e5;      // (videos that couldn't be read again for weeks aren't shown any more)
+    const stay = fresh ? before.filter((v) => e.missed?.includes(v[0])) : [];
     const out = {
       createdAt: p.createdAt ?? old.createdAt ?? null,
       handle: p.handle ?? old.handle ?? null,
@@ -147,10 +152,11 @@ function writeProfiles(dir, entries, now, histories) {
       // [video id, title, published (ms), views, length (s)], newest first, up to 15
       videos: e.videos
         ? [...new Map(e.videos.map((v) => [v.v, v])).values()].filter((v) => v.at).map((v) => [v.v, v.t.slice(0, 120), v.at, v.views, v.dur ?? null])
-          .concat((Array.isArray(old.videos) ? old.videos : []).filter((v) => fresh && e.missed?.includes(v?.[0]))).sort((a, b) => b[2] - a[2]).slice(0, 15)
-        : fresh ? old.videos || [] : [],
-      videosAt: e.videos && !(fresh && e.missed?.length) ? now : old.videosAt ?? null,
+          .concat(stay).sort((a, b) => b[2] - a[2]).slice(0, 15)
+        : fresh ? before : [],
+      videosAt: e.videos && !stay.length ? now : old.videosAt ?? null,
       history: histories?.get(e.id),   // left out if it couldn't be made: the site then uses the full history files
+      c: lines?.get(e.id),             // their line of the list, always tonight's (or left out): a link to them opens with it
     };
     profiles.set(e.id, out);
     const json = JSON.stringify(out);
@@ -202,14 +208,17 @@ function parseUrl(url) {
   return null;
 }
 
+const USED_FOR = { channels: 'stats', playlistItems: 'uploads', videos: 'videos' };
 async function ytGet(url) {
+  const kind = USED_FOR[/\/v3\/(\w+)/.exec(url)[1]];
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
+      spend(kind);
       const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
       const j = await r.json();
       if (j.error) {
         const reason = j.error.errors?.[0]?.reason;
-        if (reason === 'quotaExceeded') throw Object.assign(new Error('YouTube quota exceeded'), { fatal: true });
+        if (reason === 'quotaExceeded') { refused(kind); throw Object.assign(new Error('YouTube quota exceeded'), { fatal: true }); }
         throw new Error(j.error.message);
       }
       return j;
@@ -311,7 +320,34 @@ async function recentUploads(channelId, now) {
     medianIds: vids.filter(([, t]) => t <= now - 2 * 864e5 && t >= now - 180 * 864e5).slice(0, 10).map(([id]) => id),
     // the 5 newest, however old: what a channel that rarely uploads shows on its own page
     lastIds: [...vids].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id]) => id),
+    listed: vids.sort((a, b) => b[1] - a[1]), complete,
   };
+}
+
+// A stream that was planned but never started has no length and no views. YouTube lists it as an upload, which it isn't.
+// (After a day: one that's on right now, or a video that has just come out, stays.)
+const neverStarted = (v, now) => !(v.dur > 0) && !v.views && v.at < now - 864e5;
+// Takes those (empty: their ids) out of the numbers that recentUploads counted
+function withoutEmpty(st, { listed, complete, old }, empty, now) {
+  for (const [id, t] of listed) {
+    if (!empty.has(id)) continue;
+    const days = (now - t) / 864e5, week = Math.floor(days / 7);
+    for (const n of [7, 28, 120]) if (days <= n && st[`uploads${n}d`]) st[`uploads${n}d`]--;
+    if (st.uploadWeeks?.[week]) st.uploadWeeks[week]--;
+  }
+  const first = listed.find(([id]) => !empty.has(id));
+  st.lastUploadAt = first ? first[1] : complete ? null : old ?? st.lastUploadAt;
+}
+
+// Which of the uploads are streams that never started is only known when their details were read. A night on which that failed keeps
+// what was known before (e.uploads.was) instead of counting all of them again. st.uploadsFrom: the last night it did work.
+// nights: how long that's better than tonight's own count. Returns whether the old numbers were put back.
+const FROM_UPLOADS = ['uploads1d', 'uploads7d', 'uploads28d', 'uploadsCapped', 'uploads120d', 'uploadWeeks', 'lastUploadAt', 'medianViews', 'medianOf'];
+function keepUploads({ st, uploads }, nights, now) {
+  st.uploadsFrom = uploads.from;
+  if (now - uploads.from >= nights * 864e5 - 12 * 36e5) return false;
+  for (const k of FROM_UPLOADS) st[k] = uploads.was[k];
+  return true;
 }
 
 // 'yes' / 'rare' / 'no' from upload dates (used when a creator's uploadingMode is 'auto')
@@ -341,10 +377,12 @@ const durSec = (d) => { const m = /P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S
 async function videoDetails(ids) {
   const out = [];
   for (let i = 0; i < ids.length; i += 50) {
-    const j = await ytGet(`${YT}/videos?part=snippet,statistics,contentDetails&id=${ids.slice(i, i + 50).join(',')}&maxResults=50&key=${YT_KEY}`);
+    const j = await ytGet(`${YT}/videos?part=snippet,statistics,contentDetails,liveStreamingDetails&id=${ids.slice(i, i + 50).join(',')}&maxResults=50&key=${YT_KEY}`);
     for (const v of j.items || []) {
+      // (an answer with parts missing says nothing about the video, so it wasn't read)
+      if (!v.snippet || !v.statistics || (!v.contentDetails && parseInt(v.statistics.viewCount) > 0)) continue;
       out.push({ v: v.id, c: v.snippet?.channelId, t: v.snippet?.title || '', at: Date.parse(v.snippet?.publishedAt) || null,
-        views: parseInt(v.statistics?.viewCount) || 0, dur: durSec(v.contentDetails?.duration) });
+        views: parseInt(v.statistics?.viewCount) || 0, dur: durSec(v.contentDetails?.duration), live: !!v.liveStreamingDetails });
     }
     await sleep(80);
   }
@@ -354,7 +392,7 @@ async function videoDetails(ids) {
 }
 
 // ── Daily history → 24h / 7d / 28d growth ─────────────────
-// history.json = { days: { "YYYY-MM-DD" (Pacific): { channelId: [subscribers, views] } } }
+// history.json = { days: { "YYYY-MM-DD" (Pacific): { channelId: [subscribers, views] } }, at: { "YYYY-MM-DD": when that was read (ms) } }
 // Kept in the repo (not Firestore: 30 days × 900 channels would blow Firestore's 1 MB doc limit).
 // 30 nights, tonight's included: a night's numbers are deleted when they're 30 days old, and that's as long as they may be kept.
 const HISTORY_DAYS = 29;
@@ -399,7 +437,7 @@ function loadHistory(file, backupPath) {
 // came back stays corrected when the day they were hidden is too long ago to see.
 // gained = { day: views the recent videos got }, where that's known.
 // weekly: this channel may be read once a week, so it's the gain since its last reading that's looked at, however many
-// nights that is (compared with as many typical days).
+// nights that is (compared with as many typical days). For the others the same goes for a gap of up to 4 days after missed nights.
 // Returns { day: [shownGain, rawGain, kind] } for the days that were changed.
 function viewFixes(days, vals, uploadDays, knownSince, before = {}, gained = {}, weekly = false) {
   if (weekly) { const own = vals.map((v, k) => k).filter((k) => vals[k] != null); days = own.map((k) => days[k]); vals = own.map((k) => vals[k]); }
@@ -407,10 +445,10 @@ function viewFixes(days, vals, uploadDays, knownSince, before = {}, gained = {},
   for (let k = 1; k < days.length; k++) {
     const a = vals[k - 1], b = vals[k];
     nights.push((Date.parse(days[k]) - Date.parse(days[k - 1])) / 864e5);
-    raw.push(a != null && b != null && (nights[k - 1] === 1 || weekly) ? b - a : null);
+    raw.push(a != null && b != null && (nights[k - 1] <= 4 || weekly) ? b - a : null);
   }
   const fixes = {};
-  const pos = raw.map((g, k) => (g == null ? null : g / nights[k])).filter((g) => g != null && g >= 0).sort((x, y) => x - y);
+  const pos = raw.map((g, k) => (g == null || (nights[k] > 1 && !weekly) ? null : g / nights[k])).filter((g) => g != null && g >= 0).sort((x, y) => x - y);
   if (!pos.length) return fixes;
   const typical = pos[Math.floor(pos.length / 2)];
   let hidden = 0;
@@ -423,7 +461,8 @@ function viewFixes(days, vals, uploadDays, knownSince, before = {}, gained = {},
     let back = Math.min(most, hidden), kind = 'back';
     const next = raw[k + 1], was = before[day];
     const quiet = day > knownSince ? ![0, 1, 2, 3, 4].some((n) => uploadDays.has(shiftDay(day, n))) : was?.[2] === 'relist';
-    if (quiet && g > Math.max(8 * med, 50000) && next != null && next < 3 * Math.round(typical * nights[k + 1]) + 1000) { back = most; kind = 'relist'; }
+    const sure = weekly || (nights[k] === 1 && nights[k + 1] === 1);        // (whether a jump fell back the next day can't be told across a missed night)
+    if (quiet && sure && g > Math.max(8 * med, 50000) && next != null && next < 3 * Math.round(typical * nights[k + 1]) + 1000) { back = most; kind = 'relist'; }
     else if (was?.[2] === 'back') back = Math.max(back, Math.min(most, was[1] - was[0]));
     if (back > 0) { hidden = Math.max(0, hidden - back); fixes[day] = [g - back, g, kind]; }
   });
@@ -460,15 +499,17 @@ function tier(n, scale = 1) {
 }
 const LANG = { english: 'EN', spanish: 'ES', russian: 'RU', vietnamese: 'VI', german: 'DE', polish: 'PL', french: 'FR', japanese: 'JA', portuguese: 'PT', korean: 'KO', indonesian: 'ID', finnish: 'FI', italian: 'IT', turkish: 'TR', arabic: 'AR' };
 const UPL = { yes: 'Active', rare: 'Rarely', no: 'Inactive' };
-function avatarHtml(c) {
+// pic: only what a first screen shows gets its picture in the page itself. The others would share a phone's line with the
+// scripts and the list, and js/list.js puts them all in as soon as the list is there.
+function avatarHtml(c, pic = true) {
   const letter = esc(([...(c.name || '?')][0] || '?').toUpperCase());   // [...] so an emoji isn't cut in half
-  return c.avatar
-    ? `<img class="av" src="${esc(avatarUrl(c.avatar).replace(/=s\d+-/, '=s88-'))}" alt="" loading="lazy" decoding="async" width="40" height="40" referrerpolicy="no-referrer" data-initial="${letter}">`
+  return pic && c.avatar
+    ? `<img class="av" src="${esc(avatarUrl(c.avatar).replace(/=s\d+-(.*)$/, '=s88-$1-l80'))}" alt="" loading="lazy" decoding="async" width="40" height="40" referrerpolicy="no-referrer" data-initial="${letter}">`
     : `<span class="av-ph">${letter}</span>`;
 }
 const pageLink = (c, names) => (names.has(c.channelId) ? 'c/' + names.get(c.channelId) : ytLink(c) || '#');
-// Places moved in the last 24h, counted like the site does (computeRankDeltas in js/data.js): only among creators
-// with a 24h number, so newly added channels don't make everyone else look like they dropped.
+// Places moved in the last 24h, only among creators with a 24h number, so newly added channels don't make everyone else
+// look like they dropped. The site counts among everyone (computeRankDeltas in js/data.js): for the top 100 that's the same.
 function rankMoves(creators) {
   const had = creators.filter((c) => c.subscribers != null && c.subGrowth1d != null);
   const order = (subs, views) => [...had].sort((a, b) => subs(b) - subs(a) || views(b) - views(a) || a.id - b.id);
@@ -488,7 +529,7 @@ function staticRow(c, rank, move, names) {
     + (isGone(c) ? '<span class="tag gone" title="YouTube can\'t find this channel (deleted, terminated or hidden). Stats are from before that.">Unavailable</span>' : '');
   return `<tr data-id="${c.id}"${isGone(c) ? ' class="is-gone"' : ''}>`
     + `<td class="c-rank"><span class="rank${rank <= 3 ? ' r' + rank : ''}">${rank}</span>${moved}</td>`
-    + `<td class="c-name"><a class="ch" href="${esc(pageLink(c, names))}">${avatarHtml(c)}<span class="ch-text"><span class="ch-name">${esc(c.name)}</span><span class="tags">${tags}</span></span></a></td>`
+    + `<td class="c-name"><a class="ch" href="${esc(pageLink(c, names))}">${avatarHtml(c, rank <= 6)}<span class="ch-text"><span class="ch-name">${esc(c.name)}</span><span class="tags">${tags}</span></span></a></td>`
     + `<td class="c-key"><span class="key-val">${num('big', c.subscribers, fmtSubs(c.subscribers))}</span></td>`
     + `<td class="c-sub" data-label="Subscribers">${num('big', c.subscribers, fmtSubs(c.subscribers))}</td>`
     + `<td class="c-views" data-label="Views">${num('tnum', c.totalViews, fmtN(c.totalViews))}</td>`
@@ -497,7 +538,7 @@ function staticRow(c, rank, move, names) {
     + `<td class="c-recent" data-label="Uploads 24h"><span class="recent-n${c.uploads1d ? '' : ' zero'}">${c.uploads1d ?? '—'}</span></td>`
     + `<td class="c-g1" data-label="Sub growth">${pill(c.subGrowth1d, 1)}</td>`
     + `<td class="c-g2" data-label="View growth">${pill(c.viewGrowth1d, 100)}</td>`
-    + `<td class="c-upl" data-label="Uploading"><span class="status ${esc(c.uploading)}"><i></i>${UPL[c.uploading] || '—'}</span></td>`
+    + `<td class="c-upl" data-label="Uploading"><span class="status ${esc(c.uploading)}"><i></i>${c.uploading === 'no' && c.movedOn ? 'Moved on' : UPL[c.uploading] || '—'}</span></td>`
     + `</tr>`;
 }
 // Replace what's inside the element with this id. Leaves the page alone if it isn't there (or never closed).
@@ -542,9 +583,11 @@ function writeStaticTop(file, creators, names) {
     'count': `<b>${num(n)}</b> creators`,
     'k-meter': bar(yes, 'var(--green)') + bar(rare, 'var(--amber)') + bar(n - yes - rare, 'var(--muted);opacity:.5'),
   };
-  if (movers.length) parts['movers-list'] = movers.map((c, i) => `<a class="mover" href="${esc(pageLink(c, names))}"><span class="mover-rank">#${i + 1}</span>${avatarHtml(c)}<span class="mover-name">${esc(c.name)}</span><span class="pill green">${fmtG(c.viewGrowth1d)}</span></a>`).join('');
+  if (movers.length) parts['movers-list'] = movers.map((c, i) => `<a class="mover" href="${esc(pageLink(c, names))}"><span class="mover-rank">#${i + 1}</span>${avatarHtml(c, i < 4)}<span class="mover-name">${esc(c.name)}</span><span class="pill green">${fmtG(c.viewGrowth1d)}</span></a>`).join('');
   for (const [id, inner] of Object.entries(parts)) out = setInner(out, id, inner);
   out = out.replace(/(<input id="search"[^>]* placeholder=")[^"]*"/, `$1Search ${num(n)} creators…"`);
+  // the same rounded number in the descriptions for search engines and link previews
+  out = out.replace(/for (?:[\d,]+\+?|the biggest) (Gorilla Tag (?:and Gilla )?YouTubers)/g, (_, who) => `for ${parts['brand-count']} ${who}`);
   fs.writeFileSync(file, out);
   console.log(`Wrote ${top.length} static rows into ${file}`);
 }
@@ -601,6 +644,7 @@ async function main() {
     for (const k of STAT_KEYS) st[k] = src[k] ?? null;
     if (st.uploadsCapped == null) st.uploadsCapped = false;
     if (src.hiddenSince) st.hiddenSince = src.hiddenSince;
+    if (src.uploadsFrom) st.uploadsFrom = src.uploadsFrom;
     return { raw, f: raw.mapValue.fields, c, st, old };
   };
   let entries = list.map(makeEntry);
@@ -657,7 +701,7 @@ async function main() {
   // Numbers that couldn't be read again for 30 days are deleted: the stats, the picture, the profile and the history.
   const forget = (e) => {
     for (const k of STAT_KEYS) if (!['goneSince', 'goneChecks', 'addedAt'].includes(k)) e.st[k] = null;
-    e.st.uploadsCapped = false; e.forget = true; delete avatars[e.id]; forgotten.push(e.c.name);
+    e.st.uploadsCapped = false; delete e.st.uploadsFrom; e.forget = true; delete avatars[e.id]; forgotten.push(e.c.name);
     if (e.id) forgetIds.add(e.id);
   };
   for (const e of entries) {
@@ -698,11 +742,12 @@ async function main() {
     const av = s.avatar || c.avatar || avatars[e.id] || '';
     if (av && e.id) avatars[e.id] = packAvatar(av);
     if (s.recent) {
-      const { weekIds, uploadDays, uploadsKnownSince, medianIds, lastIds, ...r } = s.recent;
+      const { weekIds, uploadDays, uploadsKnownSince, medianIds, lastIds, listed, complete, ...r } = s.recent;
       e.uploadDays = new Set(uploadDays); e.uploadsKnownSince = uploadsKnownSince; e.medianIds = medianIds; e.lastIds = lastIds;
+      e.uploads = { listed, complete, old: st.lastUploadAt, from: st.uploads28d != null && (st.uploadsFrom || st.fetchedAt) || null, was: Object.fromEntries(FROM_UPLOADS.map((k) => [k, st[k]])) };
       Object.assign(st, r);
       e.weekIds = weekIds;
-    }
+    } else if (st.uploads28d != null) st.uploadsFrom ||= st.fetchedAt || now;      // (last night's stay)
     st.fetchedAt = now;
     e.profile = s.profile;
 
@@ -711,29 +756,12 @@ async function main() {
       changes.push({ day: today, channelId: e.id, kind: 'name', from: c.name, to: s.title });
       f.name = strVal(s.title);
     }
-    // upload status from upload dates. First run: creators already marked "stopped" although they still
-    // upload were set by hand (e.g. no longer GTag) → keep those manual; everything else becomes automatic.
-    if (s.recent) {
-      const auto = autoUploading(st, now);
-      let mode = c.uploadingMode;
-      if (mode !== 'auto' && mode !== 'manual') {
-        mode = c.uploading === 'no' && auto !== 'no' ? 'manual' : 'auto';
-        f.uploadingMode = strVal(mode);
-        migrated++;
-      }
-      if (mode === 'auto' && auto !== c.uploading) {
-        changes.push({ day: today, channelId: e.id, kind: 'uploading', from: c.uploading || null, to: auto, name: s.title || c.name });
-        f.uploading = strVal(auto);
-      }
-    }
   }
   console.log(`Stats changed for ${updated}, unchanged ${unchanged}, not found ${failed.length}`);
   if (failed.length) console.log('Not found:', failed.join(', '));
   const hiding = entries.filter((e) => stats[e.id]?.hiddenSubs);
   if (forgotten.length) console.log(`Not read for ${HISTORY_DAYS} days, so the old numbers were deleted: ${forgotten.join(', ')}`);
   if (hiding.length) console.log(`Subscriber count hidden, last known number kept: ${hiding.map((e) => e.c.name).join(', ')}`);
-  if (migrated) console.log(`Set the upload-status mode for ${migrated} creators (first run of automatic statuses)`);
-  console.log(`Automatic changes: ${changes.filter((x) => x.kind === 'name').length} names, ${changes.filter((x) => x.kind === 'uploading').length} upload statuses`);
   const goneNow = entries.filter((e) => (e.st.goneChecks || 0) >= 2).length;
   if (goneNow) console.log(`${goneNow} channel(s) YouTube hasn't found for 2+ nights (shown as unavailable)`);
   if (failed.length > entries.length / 2) {
@@ -749,12 +777,14 @@ async function main() {
     const asked = new Set([...weekIds, ...entries.flatMap((e) => e.medianIds || [])]);
     vids = await videoDetails([...asked]);
     // views per new video: the median of the channel's last 10 uploads (2+ days old, last 6 months).
-    // The median, so one viral video doesn't make the channel look bigger than it is.
-    const viewsById = new Map(vids.filter((v) => v.dur > 0).map((v) => [v.v, v.views]));
+    // The median, so one viral video doesn't make the channel look bigger than it is. Live streams get other numbers than
+    // videos do, so they only count for a channel that has fewer than 3 videos among those 10.
+    const byId = new Map(vids.filter((v) => v.dur > 0).map((v) => [v.v, v]));
     let withMedian = 0;
     for (const e of entries) {
       if (!e.medianIds) continue;                       // not fetched tonight: keep last night's numbers
-      const vs = e.medianIds.map((id) => viewsById.get(id)).filter((x) => x != null).sort((a, b) => a - b);
+      const found = e.medianIds.map((id) => byId.get(id)).filter(Boolean), own = found.filter((v) => !isStream(v));
+      const vs = (own.length >= 3 ? own : found).map((v) => v.views).sort((a, b) => a - b);
       if (vs.length >= 3) { e.st.medianViews = vs.length % 2 ? vs[(vs.length - 1) / 2] : Math.round((vs[vs.length / 2 - 1] + vs[vs.length / 2]) / 2); e.st.medianOf = vs.length; withMedian++; }
       else { e.st.medianViews = null; e.st.medianOf = vs.length; }
     }
@@ -771,17 +801,63 @@ async function main() {
     } catch (err) { console.log(`::warning::${missed.size} videos of channels that rarely upload not read tonight: ${err.message}`); }
     console.log(`Newest videos of channels that rarely upload: ${older.length} read`);
     // recent videos per channel for the creator profiles (only channels whose uploads were read tonight)
-    const byCh = new Map();
+    const byCh = new Map(); let neverOn = 0;
     for (const v of [...vids, ...older]) { if (!v.c) continue; if (!byCh.has(v.c)) byCh.set(v.c, []); byCh.get(v.c).push(v); }
+    const got = new Set([...vids, ...older].map((v) => v.v)); let kept = 0;
     for (const e of entries) {
       if (!e.medianIds && !e.weekIds) continue;
-      e.videos = byCh.get(e.id) || [];
-      e.missed = e.lastIds.filter((id) => missed.has(id));   // (not read because of a failure just now: last night's stay)
+      // Something wasn't in YouTube's answers: when it stopped answering, last night's numbers stay for as long as they may. When it did
+      // answer, but not about this video, it can be gone for good, so then only for a few nights.
+      const lost = [...new Set([...e.weekIds, ...e.medianIds, ...e.lastIds])].filter((id) => !got.has(id));
+      if (lost.length && e.uploads.from) { e.unread = keepUploads(e, lost.some((id) => missed.has(id)) ? HISTORY_DAYS : 3, now); if (e.unread) kept++; }
+      else delete e.st.uploadsFrom;
+      const read = byCh.get(e.id) || [], empty = new Set(read.filter((v) => neverStarted(v, now)).map((v) => v.v));
+      e.videos = read.filter((v) => !empty.has(v.v));
+      e.missed = lost.filter((id) => e.unread || missed.has(id));   // (not read because of a failure just now: last night's stay)
+      if (empty.size && !e.unread) { withoutEmpty(e.st, e.uploads, empty, now); neverOn += empty.size; }
     }
+    if (neverOn) console.log(`Streams that never started: ${neverOn}, not counted as uploads`);
+    if (kept) console.log(`::warning::YouTube didn't say enough about the newest videos of ${kept} channels: their upload numbers and status are last night's`);
   } catch (err) {
     vids = null;
     console.log('::warning::Highlights skipped, last night\'s stay:', err.message);
+    for (const e of entries) if (e.uploads?.from) e.unread = keepUploads(e, HISTORY_DAYS, now);
   }
+  // What wasn't read again for 30 days is deleted, like everything else
+  for (const e of entries) {
+    if (!e.st.uploadsFrom || now - e.st.uploadsFrom < OLDEST) continue;
+    for (const k of e.uploads ? ['medianViews', 'medianOf', 'movedOn'] : [...FROM_UPLOADS, 'movedOn']) e.st[k] = k === 'uploadsCapped' ? false : null;
+  }
+
+  // Upload status from upload dates. First run: creators already marked "stopped" although they still
+  // upload were set by hand (e.g. no longer GTag) → keep those manual; everything else becomes automatic.
+  for (const { id, c, f, st, unread } of entries) {
+    const s = id && stats[id];
+    if (!s?.recent || unread) continue;
+    const auto = autoUploading(st, now);
+    let mode = c.uploadingMode;
+    if (mode !== 'auto' && mode !== 'manual') {
+      mode = c.uploading === 'no' && auto !== 'no' ? 'manual' : 'auto';
+      f.uploadingMode = strVal(mode);
+      migrated++;
+    }
+    if (mode === 'auto' && auto !== c.uploading) {
+      changes.push({ day: today, channelId: id, kind: 'uploading', from: c.uploading || null, to: auto, name: s.title || c.name });
+      f.uploading = strVal(auto);
+    }
+  }
+  // Marked as stopped, but still uploading: the site then says "Moved on" instead of "Inactive" when fewer than one in four
+  // of the newest 15 videos are about the game, as for the list of YouTubers to watch. (Last night's answer stays for a channel whose videos weren't read.)
+  let moved = 0;
+  for (const { f, st, videos, unread } of entries) {
+    if (!videos || unread) continue;
+    const newest = [...videos].sort((a, b) => b.at - a.at).slice(0, 15), about = newest.filter((v) => aboutTheGame([v.v, v.t])).length;
+    st.movedOn = f.uploading?.stringValue === 'no' && st.uploads28d > 0 && newest.length > 0 && about * 4 < newest.length ? true : null;
+    if (st.movedOn) moved++;
+  }
+  if (moved) console.log(`Moved on (still uploading, but not about the game): ${moved}`);
+  if (migrated) console.log(`Set the upload-status mode for ${migrated} creators (first run of automatic statuses)`);
+  console.log(`Automatic changes: ${changes.filter((x) => x.kind === 'name').length} names, ${changes.filter((x) => x.kind === 'uploading').length} upload statuses`);
 
   // 4b. History + windowed growth (subGrowth1d/7d/28d, viewGrowth1d/7d/28d)
   let history = null, overview = null;
@@ -826,6 +902,13 @@ async function main() {
     if (!existing) history.days[today] = snapToday;
     else for (const [id, v] of Object.entries(snapToday)) if (!(id in existing)) existing[id] = v;
     for (const day of Object.keys(history.days)) if (day < shiftDay(today, HISTORY_DAYS)) delete history.days[day];
+    // When each night was read: an update can start hours late, and then a day isn't 24 hours. For last night it's also known without
+    // the list of times, if its numbers are still the ones in last night's file (no second run that day).
+    history.at ||= {};
+    if (!existing) history.at[today] = now;
+    const lastAt = Math.max(0, ...[...prevByCh.values()].map((c) => c.fetchedAt || 0)), lastDay = lastAt && pacificDay(lastAt), last = history.days[lastDay];
+    if (last && !history.at[lastDay] && [...prevByCh].every(([id, c]) => !last[id] || c.fetchedAt !== lastAt || last[id][1] === c.totalViews)) history.at[lastDay] = lastAt;
+    for (const day of Object.keys(history.at)) if (!history.days[day]) delete history.at[day];
     writeJson(process.env.HISTORY_PATH, history);
 
     // view growth without unlisted / re-listed videos (see viewFixes)
@@ -839,6 +922,8 @@ async function main() {
     let fixedChannels = 0;
     for (const e of entries) {
       if (!e.id) continue;
+      // Most of its videos are gone: from a day before that until now, a gain or a loss says nothing about what people watch
+      if (!e.waits && e.st.totalViews != null) for (const n of WINDOWS) if (e.st.totalViews < e.bases[n]?.snap[e.id]?.[1] / 2) e.st[`viewGrowth${n}d`] = null;
       const vals = hDays.map((d) => history.days[d][e.id]?.[1] ?? null);
       const got = Object.fromEntries(Object.entries(known[e.id] || {}).filter(([d]) => d >= hDays[0]));
       // (a second run on the same day: that day's numbers are the first one's)
@@ -897,11 +982,14 @@ async function main() {
             for (const [d, [shown, rawG]] of Object.entries(allFixes[e.id] || {})) if (d > b2.day && d <= b1.day) pv += shown - rawG;
           }
         }
-        // The period before isn't always as long (a night was missed), so it's counted
-        // as if it were
-        const len = (from, to) => (Date.parse(to) - Date.parse(from)) / 864e5, scale = len(b1.day, today) / len(b2.day, b1.day);
-        w.prevSubs = Math.round(ps * scale); w.prevViews = Math.round(pv * scale);
+        // The period before isn't always as long (a night was late or missed), so it's counted as if it were. For 24 hours a few
+        // hours make all the difference: without the exact times there's no comparison. For longer periods the days will do then.
+        const t1 = history.at[b1.day], t2 = history.at[b2.day], len = (from, to) => (Date.parse(to) - Date.parse(from)) / 864e5;
+        const scale = t1 && t2 ? (now - t1) / (t1 - t2) : n > 1 ? len(b1.day, today) / len(b2.day, b1.day) : null;
+        if (scale) { w.prevSubs = Math.round(ps * scale); w.prevViews = Math.round(pv * scale); }
+        else w.nowSubs = w.nowViews = null;
       }
+      if (n === 1 && b1 && history.at[b1.day]) w.hours = Math.round((now - history.at[b1.day]) / 36e5);       // how long "24h" really is tonight
       windows[n] = w;
     }
     const added = (days) => entries.filter((e) => e.st.addedAt && e.st.addedAt > since && e.st.addedAt > shiftDay(today, days)).length;
@@ -911,21 +999,27 @@ async function main() {
 
   // 4c. Highlights: this week's biggest uploads + the biggest single days in the daily history
   if (vids) try {
-    // top 10 of each: posted in the last 24h / 7d × Shorts (3 min or less) / longform. Saved as one list;
-    // the site splits it again. Live streams and premieres that haven't started (no length yet) are left out.
+    // top 10 of each: posted in the last 24h / 7d × Shorts (3 min or less) / longform, one video per creator (and all of that
+    // again for each game, see UPLOAD_GAMES). Saved as one list; the site splits it again. Live streams are left out, and
+    // premieres that haven't started (no length yet).
     const week = new Set(weekIds);
-    const recent = vids.filter((v) => week.has(v.v) && v.at && v.at >= now - 7 * 864e5 && v.dur > 0).sort((a, b) => b.views - a.views);
-    const keep = new Map();
-    for (const days of [1, 7]) for (const shorts of [true, false]) {
-      recent.filter((v) => v.at >= now - days * 864e5 && (v.dur <= 180) === shorts).slice(0, 10).forEach((v) => keep.set(v.v, v));
+    const recent = vids.filter((v) => week.has(v.v) && v.at && v.at >= now - 7 * 864e5 && v.dur > 0 && !isStream(v)).sort((a, b) => b.views - a.views);
+    const keep = new Map(), games = Object.entries(UPLOAD_GAMES || {});
+    for (const v of recent) { const g = games.find(([, words]) => words.test(v.t)); if (g) v.g = g[0]; }
+    for (const game of ['', ...games.map(([g]) => g)]) for (const days of [1, 7]) for (const shorts of [true, false]) {
+      const seen = new Set();
+      recent.filter((v) => v.at >= now - days * 864e5 && (v.dur <= 180) === shorts && (!game || v.g === game) && !seen.has(v.c) && seen.add(v.c)).slice(0, 10).forEach((v) => keep.set(v.v, v));
     }
     const topUploads = [...keep.values()].sort((a, b) => b.views - a.views);
-    writeJson(path.join(dir, 'highlights.json'), { updatedAt: new Date(now).toISOString(), topUploads, overview });
+    writeJson(path.join(dir, 'highlights.json'), { updatedAt: new Date(now).toISOString(), onePer: true, topUploads, overview });
     console.log(`Highlights: ${vids.length} uploads this week checked, top ${topUploads.length} saved`);
   } catch (err) {
     if (err.fatal) throw err;
     console.log('Highlights skipped:', err.message);
   }
+  // (last night's stay when they couldn't be made, but not for more than 30 days. An empty file, so that it's saved like the others)
+  const HIGHLIGHTS = path.join(dir, 'highlights.json'), madeAt = Date.parse(readJson(HIGHLIGHTS, {}).updatedAt);
+  if (now - madeAt >= OLDEST) { writeJson(HIGHLIGHTS, {}); console.log('::warning::The top uploads were a month old, so they were deleted'); }
 
   // automatic changes log (last 30 days) — the site shows it to the owner
   const CHANGES_PATH = path.join(dir, 'auto-changes.json');
@@ -935,6 +1029,7 @@ async function main() {
     writeJson(CHANGES_PATH, log);
   };
   writeChanges();
+  saveUnits(dir);       // (nothing is asked of YouTube after this)
 
   const updatedAt = new Date().toISOString();
   if (AVATARS_PATH) {
@@ -982,12 +1077,12 @@ async function main() {
     // (when this can't be made, last night's stays: the front page says which day its numbers are from)
     extra('data/front.json', null, () => siteData.writeFront(dataDir, { updatedAt, creators }, readJson(path.join(dataDir, 'milestones.json'), {}), readJson(path.join(dir, 'highlights.json'), {}).topUploads));
     const histories = nights && extra("Each creator's own history (v/)", null, () => siteData.creatorHistories(creators, nights));
-    let pages = [], lists = [];   // null: couldn't be made
+    let pages = [], lists = [], game = null;   // null: couldn't be made
     if (process.env.SITE_HTML) {
       const site = path.dirname(process.env.SITE_HTML); let profiles;
       try { writeStaticTop(process.env.SITE_HTML, creators, pageNames(rankCreators(creators))); }
       catch (err) { console.log('::warning::Static top 100 skipped:', err.message); }
-      try { profiles = writeProfiles(path.join(site, 'v'), entries, now, histories); }
+      try { profiles = writeProfiles(path.join(site, 'v'), entries, now, histories, siteData?.ownLines(creators)); }
       catch (err) {
         console.log('::warning::Profile files skipped:', err.message);
         // last night's, for the pages below: some lists go by the videos in them
@@ -997,12 +1092,14 @@ async function main() {
       catch (err) { pages = null; console.log('::warning::Creator pages skipped:', err.message); }
       try { lists = writeListPages(site, creators, profiles); }
       catch (err) { lists = null; console.log('::warning::The lists of creators skipped:', err.message); }
+      try { game = writeGame(site, { updatedAt, creators }); }
+      catch (err) { console.log('::warning::The daily game skipped, the last one stays:', err.message); if (fs.existsSync(path.join(site, GAME, 'index.html'))) game = { path: GAME, changed: false }; }
       const made = new Set((lists || []).filter((p) => !p.hide).map((p) => p.path));
       try { writeListLinks(process.env.SITE_HTML, new Map([...available(rankCreators(creators), profiles)].filter(([where]) => made.has(where)))); }
       catch (err) { console.log('::warning::Links to the lists skipped:', err.message); }
     }
     if (!process.env.SITEMAP) return;
-    if (pages && lists) writeSitemap(process.env.SITEMAP, [{ path: '', changed: true }, ...lists, ...pages]);
+    if (pages && lists) writeSitemap(process.env.SITEMAP, [{ path: '', changed: true }, ...(game ? [game] : []), ...lists, ...pages]);
     else console.log('::warning::Sitemap left as it was: not all of the pages in it could be made');   // (never one without them)
   };
   writeBackup(null);
@@ -1061,4 +1158,4 @@ async function main() {
   }
 }
 
-main().catch((e) => { console.error('FAILED:', e.message); process.exit(1); });
+main().catch((e) => { console.error('FAILED:', e.message); saveUnits(path.dirname(process.env.BACKUP_PATH || 'backups/x')); process.exit(1); });

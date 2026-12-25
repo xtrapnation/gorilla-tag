@@ -8,7 +8,7 @@ function buildMsel(id, options) {
   setHtml($('.msel-panel', $('#' + id)), options.map((o) =>
     `<button type="button" class="msel-opt" data-value="${esc(o.value)}">
       <span class="box"><svg width="10" height="10" viewBox="0 0 12 12"><path d="M2.5 6.5l2.5 2.5 4.5-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-      ${esc(o.label)}<span class="cnt">${o.count.toLocaleString()}</span></button>`).join(''));
+      ${esc(o.label)}<span class="cnt">${o.count.toLocaleString('en-US')}</span></button>`).join(''));
   updateMselLabel(id);
 }
 // The menu button's text, and which options are ticked
@@ -74,6 +74,8 @@ function syncRangeUI() {
     const loIn = $('.lo', el), hiIn = $('.hi', el);
     loIn.max = hiIn.max = max;
     loIn.value = lo; hiIn.value = hi;
+    // (for screen readers, which would only say "4")
+    for (const [el, at] of [[loIn, lo], [hiIn, hi]]) { const v = RANGE_STOPS[key][at]; el.setAttribute('aria-valuetext', !Number.isFinite(v) || (key === 'subs' && !v) ? 'no limit' : key === 'views' ? `${fmtG(v)} views` : `${fmtN(v)} subscribers`); }
     $('.rng-fill', el).style.left = (lo / max) * 100 + '%';
     $('.rng-fill', el).style.right = (100 - (hi / max) * 100) + '%';
     $('.rng-val', el).textContent = rangeText(key);
@@ -156,10 +158,48 @@ async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; }
   catch (e) {   // older browsers: copy from a text box. It has to be inside an open window, because nothing outside that can be selected
     const ta = Object.assign(document.createElement('textarea'), { value: text }); ta.style.cssText = 'position:fixed;top:0;opacity:0';
-    ($('dialog[open]') || document.body).append(ta); ta.select();
+    ($$('dialog[open]').pop() || document.body).append(ta); ta.select();
     let ok = false; try { ok = document.execCommand('copy'); } catch (err) {}
     ta.remove(); return ok;
   }
+}
+async function copyLink(url) { if (await copyText(url)) toast('Link copied.', 'ok'); else prompt('Copy this link:', url); }
+// Phones have a share menu of their own; everywhere else the link is copied
+async function shareLink(title, url) {
+  if (navigator.share && matchMedia('(hover: none)').matches) { try { await navigator.share({ title, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  await copyLink(url);
+}
+// A picture to post, with its own window (js/share.js, only downloaded now). kind: creator, versus or favs. When that can't
+// be loaded, the link is copied.
+let shareP = null, sharePress = 0;        // sharePress: which press this is. Only the last one opens, and only where it was pressed
+const canPicture = (c) => !!c._rank && !isGone(c);
+const sharePlace = () => [sharePress, state.view, ...$$('dialog[open]').map((d) => d.id), $('#dlg-creator').open && creatorKey(cr.c), state.view === 'compare' && cmp.list.map(creatorKey)].join();
+$('#dlg-creator').addEventListener('close', (e) => { if (!e.currentTarget.open) sharePress++; });
+// The button while the script is on its way: "Loading…", or just fading when it's only an icon
+function shareBusy(btn, on) {
+  if (!btn) return;
+  if (!on) { btn.removeAttribute('aria-busy'); if (btn._label) { btn.textContent = btn._label; btn.style.minWidth = ''; btn._label = null; } return; }
+  btn.setAttribute('aria-busy', 'true');
+  if (!btn._label && !btn.children.length) { btn._label = btn.textContent; btn.style.minWidth = btn.offsetWidth + 'px'; btn.textContent = 'Loading…'; }
+}
+async function sharePicture(kind, list, link, btn = null) {
+  if ($('#dlg-share')?.open) return;
+  const press = ++sharePress, place = sharePlace(), mine = () => btn?._press === press; if (btn) btn._press = press;
+  const slow = setTimeout(() => { if (mine()) shareBusy(btn, true); }, 250);
+  if (!shareP && $('#dlg-share')) shareP = loadScript('js/share.js' + ASSET_V).then(() => true, () => { shareP = null; return false; });
+  const ok = await Promise.race([shareP, sleep(10000)]);
+  clearTimeout(slow); if (mine()) shareBusy(btn, false);      // (pressed again: that press takes it off)
+  if (place !== sharePlace()) return;                       // (another press, or they went somewhere else meanwhile)
+  if (ok) openShare(kind, list); else await copyLink(link);
+}
+const favsToShare = () => state.creators.filter(isFav).sort((a, b) => (b.subscribers || 0) - (a.subscribers || 0));
+// #favourites=<channel ids>: opens them on another device, or for a friend. At most 100, so the link stays usable
+// everywhere. What's after the # is never sent to a server.
+const FAVS_MAX = 100;
+const favsLink = () => `${CONFIG.siteUrl}#favourites=${favsToShare().slice(0, FAVS_MAX).map(creatorKey).join(',')}`;
+async function copyFavsLink() {
+  const n = favsToShare().length, link = favsLink();
+  if (await copyText(link)) toast(n > FAVS_MAX ? `Link copied. It has the ${FAVS_MAX} biggest of your ${n.toLocaleString('en-US')} favourites.` : `Link copied. It opens ${n === 1 ? 'your favourite' : `your ${n} favourites`}.`, 'ok'); else prompt('Copy this link:', link);
 }
 // The list exactly as it's shown (filters + sort), every number in full, ready for Excel / Google Sheets
 function downloadCsv() {
@@ -174,7 +214,7 @@ function downloadCsv() {
     ['Subs gained 24h', (c) => c.subGrowth1d], ['Subs gained 7d', (c) => c.subGrowth7d], ['Subs gained 28d', (c) => c.subGrowth28d],
     ['Views gained 24h', (c) => c.viewGrowth1d], ['Views gained 7d', (c) => c.viewGrowth7d], ['Views gained 28d', (c) => c.viewGrowth28d],
     ['Uploads 24h', (c) => c.uploads1d], ['Uploads 7d', (c) => c.uploads7d], ['Uploads 28d', (c) => c.uploads28d],
-    ['Uploading', (c) => UPLOAD[c.uploading] || ''], ['Last upload', (c) => (c.lastUploadAt ? new Date(c.lastUploadAt).toISOString().slice(0, 10) : '')],
+    ['Uploading', (c) => (UPLOAD[c.uploading] ? statusName(c) : '')], ['Last upload', (c) => (c.lastUploadAt ? new Date(c.lastUploadAt).toISOString().slice(0, 10) : '')],
     ['Added to tracker', (c) => c.addedAt || ''], ['Stats from', (c) => (c.fetchedAt ? new Date(c.fetchedAt).toISOString().slice(0, 10) : '')],
   ];
   // quote everything that needs it; a leading = + - @ is prefixed so spreadsheets don't run it as a formula
@@ -183,7 +223,7 @@ function downloadCsv() {
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), download: `gtag-youtubers-${day}.csv` });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  toast(`Downloaded ${rows.length.toLocaleString()} creator${rows.length === 1 ? '' : 's'} as a spreadsheet (CSV)`, 'ok');
+  toast(`Downloaded ${rows.length.toLocaleString('en-US')} creator${rows.length === 1 ? '' : 's'} as a spreadsheet (CSV)`, 'ok');
 }
 function renderSharePop() {
   const n = filtered().length, all = state.creators.length, langs = langsOn(), fav = state.favOnly;
@@ -195,9 +235,11 @@ function renderSharePop() {
   if (langs.length) bits.push(langs.length === 1 ? esc(languages().get(langs[0])?.label || langs[0]) : langs.length + ' languages');
   if (state.range.subs || state.range.views) bits.push('size/growth');
   $('#share-pop').innerHTML = `<div class="pop-title">Share &amp; export</div>
-    <div class="share-what">${n === all ? `All <b>${all.toLocaleString()}</b> creators` : `<b>${n.toLocaleString()}</b> of ${all.toLocaleString()} creators`}${bits.length ? ' · ' + bits.join(' · ') : ''}<br>sorted by ${esc(SORT_LABEL[state.sortKey] || state.sortKey)} · ${winLabel()} period${fav ? "<br>Favourites are saved in this browser only, so there's no link to this list." : ''}</div>
+    <div class="share-what">${n === all ? `All <b>${all.toLocaleString('en-US')}</b> creators` : `<b>${n.toLocaleString('en-US')}</b> of ${all.toLocaleString('en-US')} creators`}${bits.length ? ' · ' + bits.join(' · ') : ''}<br>sorted by ${esc(SORT_LABEL[state.sortKey] || state.sortKey)} · ${winLabel()} period</div>
     ${fav ? '' : `<button type="button" class="share-opt" data-share="link"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg><span><b>Copy link to this view</b><small>Opens with the same search, filters, sort and period</small></span></button>`}
-    <button type="button" class="share-opt" data-share="csv"${n ? '' : ' disabled'}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg><span><b>Download as spreadsheet (CSV)</b><small>${n ? `${n.toLocaleString()} row${n === 1 ? '' : 's'}, all numbers in full · opens in Excel / Google Sheets` : 'No creators in this list'}</small></span></button>`;
+    ${fav ? `<button type="button" class="share-opt" data-share="favlink"${favsToShare().length ? '' : ' disabled'}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg><span><b>Copy link to your favourites</b><small>Opens them on another phone or computer, or for a friend</small></span></button>
+    <button type="button" class="share-opt" data-share="favpic"${favsToShare().some(canPicture) ? '' : ' disabled'}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5-9 9"/></svg><span><b>Picture of your favourites</b><small>Up to 12 of them, to post anywhere</small></span></button>` : ''}
+    <button type="button" class="share-opt" data-share="csv"${n ? '' : ' disabled'}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg><span><b>Download as spreadsheet (CSV)</b><small>${n ? `${n.toLocaleString('en-US')} row${n === 1 ? '' : 's'}, all numbers in full · opens in Excel / Google Sheets` : 'No creators in this list'}</small></span></button>`;
 }
 
 /* ═══════════════ RENDER: TABLE ═══════════════ */
@@ -326,7 +368,7 @@ function keyHtml(c) {
   const win = state.uploadWin === 1 ? '24h' : state.uploadWin + 'd';
   switch (state.sortKey) {
     case 'totalViews': return val(fmtN(c.totalViews), 'views', c.totalViews == null);
-    case 'videoCount': return val(c.videoCount == null ? '—' : c.videoCount.toLocaleString(), c.videoCount === 1 ? 'video' : 'videos', c.videoCount == null);
+    case 'videoCount': return val(c.videoCount == null ? '—' : c.videoCount.toLocaleString('en-US'), c.videoCount === 1 ? 'video' : 'videos', c.videoCount == null);
     case 'medianViews': return val(fmtN(c.medianViews), 'per new video', c.medianViews == null);
     case 'recent': {
       const n = c[`uploads${state.uploadWin}d`];
@@ -334,7 +376,7 @@ function keyHtml(c) {
     }
     case 'subGrowth': { const d = subDelta(c); return `<span class="key-val"><span class="pill ${growthTier(d, 1)}">${fmtG(d)}</span><span class="unit">subs · ${win}</span></span>`; }
     case 'viewGrowth': { const d = viewDelta(c); return `<span class="key-val"><span class="pill ${growthTier(d, 100)}">${fmtG(d)}</span><span class="unit">views · ${win}</span></span>`; }
-    case 'uploading': return `<span class="status ${esc(c.uploading)}"><i></i>${UPLOAD[c.uploading] || '—'}</span>`;
+    case 'uploading': return statusHtml(c);
     default: return val(fmtSubs(c.subscribers), '', c.subscribers == null);
   }
 }
@@ -350,7 +392,7 @@ function patchKey(tr) {
 const isGone = (c) => (c.goneChecks || 0) >= 2;
 // No upload for over a year: the nightly job reads these once a week (canWait in scripts/update-stats.mjs), so they have no 24h growth
 const isWeekly = (c) => !!c.lastUploadAt && !!c.fetchedAt && c.fetchedAt - c.lastUploadAt > 365 * 864e5;
-const goneDate = (c) => (c.goneSince ? new Date(c.goneSince + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '');
+const goneDate = (c) => (c.goneSince ? new Date(c.goneSince + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '');
 const isFav = (c) => state.favs.has(creatorKey(c));
 const favBtn = (c) => `<button type="button" class="fav${isFav(c) ? ' on' : ''}" data-act="fav" title="${isFav(c) ? 'Remove from favourites' : 'Add to favourites'}" aria-label="Favourite ${esc(c.name)}" aria-pressed="${isFav(c)}">${isFav(c) ? '★' : '☆'}</button>`;
 // Favourites are saved in this browser. The saved ones are read again before every change, because another tab may have
@@ -360,6 +402,9 @@ const savedFavs = () => { try { return new Set(JSON.parse(localStorage.getItem('
 function toggleFav(c) {
   const k = creatorKey(c), next = favsSaved ? savedFavs() : new Set(state.favs);
   if (state.favs.has(k)) next.delete(k); else next.add(k);
+  keepFavs(next);
+}
+function keepFavs(next) {
   try { localStorage.setItem('gtag-favs', JSON.stringify([...next])); favsSaved = true; } catch (e) {
     if (favsSaved) toast("Your browser isn't letting this site save, so favourites will be gone when you close or refresh the page.", 'err');
     favsSaved = false;
@@ -368,16 +413,44 @@ function toggleFav(c) {
 }
 // Use these favourites from now on, and change the stars of the creators for whom that makes a difference
 function setFavs(next) {
-  const was = state.favs; state.favs = next;
+  const was = state.favs, night = favNight(), seen = favSeen(), news = favsWithNews().length; state.favs = next;
+  // what somebody uploaded before they got their star isn't news
+  if (night > seen.at && !news && [...next].some((k) => !was.has(k))) saveFavSeen({ at: night, before: seen.at });
   for (const c of state.creators) {
     if (was.has(creatorKey(c)) === isFav(c)) continue;
     swapButton(rowEls.get(c.id)?.querySelector('.fav'), favBtn(c));
     if (cr.c === c && $('#dlg-creator').open) swapButton($('#cr-fav'), crFavBtn(c));
   }
+  if (cr.c && !state.creators.length && $('#dlg-creator').open) swapButton($('#cr-fav'), crFavBtn(cr.c));    // (opened before the list was here)
   updateFavBtn();
-  if (state.favOnly) render();
+  if (state.favOnly) { render(); renderFavNews(); }
 }
-addEventListener('storage', (e) => { if (e.key === 'gtag-favs') setFavs(savedFavs()); });   // changed in another tab
+addEventListener('storage', (e) => { if (e.key === 'gtag-favs') setFavs(savedFavs()); else if (e.key === 'gtag-favs-seen') updateFavBtn(); });   // changed in another tab
+// ── Favourites from a link (#favourites=…) ──
+// Remembered until the list is complete (routeHash and retryMissingCreator in creator.js). They're only added when the
+// visitor says so; ids nobody has are left out.
+let linkedFavs = null, linkedLost = 0;       // linkedLost: how many in the link can't be anybody (it was cut off, say)
+function askLinkedFavs() {
+  const d = $('#dlg-favs'), asked = linkedFavs?.length || 0, list = [...new Set((linkedFavs || []).map(findCreator).filter(Boolean))]; linkedFavs = null;
+  const lost = linkedLost + asked - list.length; linkedLost = 0;
+  if (!d || !state.creators.length) return;
+  if (!list.length) { if (lost) toast(`Couldn't find ${lost === 1 ? 'the creator' : 'any of the creators'} in this link. They may have been removed from the tracker.`, 'err'); return; }
+  const fresh = list.filter((c) => !isFav(c)), n = fresh.length, add = $('#favs-add');
+  $('#favs-title').textContent = `${plural(list.length, 'favourite')} from a link`;
+  $('#favs-text').textContent = n ? `Add ${list.length === 1 ? 'it' : 'them'} to your own?${state.favs.size ? ' The ones you already have stay.' : ''}` : list.length === 1 ? 'You have this one already.' : 'You have all of them already.';
+  $('#favs-list').innerHTML = list.map((c) => `<li>${avatarHtml(c)}<span>${esc(c.name)}</span>${isFav(c) ? '<i title="You have this one" aria-hidden="true">★</i><span class="sr-only">, you have this one</span>' : ''}</li>`).join('');
+  $('#favs-no').textContent = n ? 'Not now' : 'Close';
+  add.hidden = !n; add.textContent = n === list.length ? 'Add to my favourites' : `Add the ${n === 1 ? 'one' : n} you don't have`;
+  add.onclick = () => {
+    const next = favsSaved ? savedFavs() : new Set(state.favs), had = next.size;
+    for (const c of fresh) next.add(creatorKey(c));
+    d.close(); keepFavs(next);
+    if (next.size > had) toast(`Added ${plural(next.size - had, 'favourite')}.`, 'ok');
+  };
+  if (!d.open) d.showModal();
+  $('.dlg-body', d).scrollTop = 0;
+  sayLost(lost);
+}
 // Replace a button with its new version; if it was picked with the keyboard, the new one is too
 function swapButton(b, html) {
   if (!b) return;
@@ -390,7 +463,97 @@ function swapButton(b, html) {
 // The number on the Favourites tab: the ones that are (still) on the list
 function updateFavBtn() {
   const n = state.creators.length ? state.creators.filter(isFav).length : state.favs.size;
-  $('#fav-n').textContent = n ? n : '';
+  const news = favsWithNews(), about = `New videos from ${news.length === 1 ? '1 favourite' : news.length + ' favourites'} since you last looked`;
+  setHtml($('#fav-n'), !n ? '' : n + (news.length ? `<i class="fav-dot" title="${about}"></i><span class="sr-only">. ${about}</span>` : ''));
+  favIntro(news);
+}
+
+// ── What's new from the favourites ──
+// gtag-favs-seen: { at, before } = the night (the time of the newest numbers) the visitor last looked at the Favourites tab
+// for, and the one they had looked at before that. Only these two times are kept.
+let favSeenHere = {};                   // the same, where nothing can be saved
+const favNight = () => state.statsAt || Date.parse(state.updatedAt) || 0;
+function favSeen() {
+  let x = null; try { x = JSON.parse(localStorage.getItem('gtag-favs-seen')); } catch (e) {}
+  if (!(x?.at >= favSeenHere.at)) x = favSeenHere.at ? favSeenHere : x || {};      // (saving can fail with an older one still there: the later look counts)
+  const ok = (t) => (Number.isFinite(t) && t > 0 && t <= Math.max(Date.now(), favNight()) ? t : 0);      // (a time that's still to come is no use)
+  return { at: ok(x.at), before: ok(x.before) };
+}
+function saveFavSeen(x) { favSeenHere = x; try { localStorage.setItem('gtag-favs-seen', JSON.stringify(x)); } catch (e) {} }
+// The favourites who uploaded since the visitor last looked, the newest upload first. The first time nobody did.
+function favsWithNews() {
+  const night = favNight(); if (!night || !state.favs.size || !state.creators.length || state.view === 'favourites') return [];
+  const { at } = favSeen(); if (!at) { saveFavSeen({ at: night }); return []; }
+  return state.creators.filter((c) => isFav(c) && !isGone(c) && c.lastUploadAt > at).sort((a, b) => b.lastUploadAt - a.lastUploadAt);
+}
+// The sentence above the list makes room for the news. It stays there unseen, so the page doesn't move.
+function favIntro(news) {
+  const el = $('#intro-text'); if (!el) return;       // (an older copy of the page)
+  let was = $('.intro-was', el);
+  if (!news.length) { if (was) { el.replaceChildren(...was.childNodes); el.classList.remove('news'); } return; }
+  if (!was) { was = document.createElement('span'); was.className = 'intro-was'; was.append(...el.childNodes); el.append(was, document.createElement('span')); el.classList.add('news'); }
+  const name = (c, max) => { const l = [...c.name.trim()]; return esc(l.length > max ? l.slice(0, max - 1).join('').trim() + '…' : l.join('')); }, n = news.length;
+  setHtml(el.lastChild, `<a href="#favourites">${n === 2 ? `${name(news[0], 24)} and ${name(news[1], 24)}` : name(news[0], 32) + (n > 2 ? ` and ${n - 1} more of your favourites` : '')} uploaded since you last looked.</a>`);
+}
+// The tab itself: videos of the last 7 days and milestones. The videos are in the creators' own small files, which are
+// only downloaded here.
+let favNewsNo = 0, favLook = null;       // favLook: what was new before this look. It stays the same until another tab is opened, also when a newer list comes in
+async function renderFavNews() {
+  const box = $('#fav-news'), no = ++favNewsNo; if (!box) return;
+  const night = favNight(), favs = state.creators.filter(isFav);
+  box.hidden = !favs.length || !night; if (box.hidden) return;
+  const seen = favSeen(); favLook ??= night > seen.at ? seen.at : seen.before;
+  saveFavSeen({ at: Math.max(night, seen.at), before: favLook });
+  const before = favLook, from = night - 7 * 864e5, here = () => no === favNewsNo && state.view === 'favourites';
+  const who = favs.filter((c) => !isGone(c) && profileId(c) && c.lastUploadAt >= from).sort((a, b) => b.lastUploadAt - a.lastUploadAt).slice(0, 30);
+  const miles = () => {
+    const at = new Map(favs.filter((c) => !isGone(c)).map((c) => [c.channelId, c])), l = [];
+    for (const [id, m, day] of [...msFile?.events || []].sort((a, b) => dayMs(b[2]) - dayMs(a[2]) || b[1] - a[1])) if (at.has(id) && dayMs(day) >= from) { l.push([at.get(id), m, day]); at.delete(id); }
+    setHtml($('#fav-mile'), (who.length ? '<span>Last 7 days</span>' : '') + l.slice(0, 4).map(([c, m, day]) => `<a class="fav-chip" href="${esc(creatorHref(c))}" data-creator="${esc(creatorKey(c))}"><b>${esc(c.name)}</b> passed ${fmtN(m)} subscribers · ${dayText(day)}</a>`).join(''));
+  };
+  miles(); loadMilestones().then(() => { if (here()) miles(); });
+  if (!who.length) { putFavVids(`<p>${favs.length === 1 ? "Your favourite hasn't" : `None of your ${favs.length.toLocaleString('en-US')} favourites have`} uploaded in the last 7 days.</p>`); return; }
+  // Everything at once when it comes quickly. Otherwise what's there after a moment, and the rest behind it as it comes
+  const files = who.map(profileNow), shown = [], draw = () => { if (here() && files.some((x) => x !== undefined)) putFavVids(favVidsHtml(who, files, before, from, shown)); };
+  if (!files.includes(undefined)) { draw(); return; }
+  const cards = !!$('#fav-vids a'); let late = false;
+  if (!cards) putFavVids(favVidsHtml(who, null));
+  const all = Promise.all(who.map((c, k) => loadProfile(c).then((x) => { files[k] = x; if (late) draw(); })));
+  await Promise.race([all, sleep(cards ? 400 : 2500)]);
+  late = true; draw();
+}
+// Puts the cards on the page. The ones that are the same stay as they are, and so does how far the strip was slid
+function putFavVids(html) {
+  const el = $('#fav-vids'); if (el._html === html) return;
+  el._html = html;
+  const tpl = document.createElement('template'); tpl.innerHTML = html;
+  const strip = $('.fav-strip:not([aria-hidden])', el), next = $('.fav-strip:not([aria-hidden])', tpl.content);
+  for (const x of next ? next.children : []) x._html = x.outerHTML;
+  if (!strip || !next) { el.replaceChildren(tpl.content); return; }
+  const had = [...strip.children].findIndex((x) => x.contains(document.activeElement)), n = next.children.length;
+  [...next.children].forEach((x, i) => { const was = strip.children[i]; if (!was) strip.append(x); else if (was._html !== x._html) was.replaceWith(x); });
+  while (strip.children.length > n) strip.lastChild.remove();
+  if (had >= 0 && document.activeElement === document.body) focusFavVid(had);
+}
+// Up to 12 cards, newest first. Nobody gets a third one before everybody had two. files: undefined = still on its way,
+// those get an empty card at the end. shown: the videos that are on the page already, which keep their place.
+function favVidsHtml(who, files, before, from, shown = []) {
+  const card = (thumb, title, meta, ch, wait = '') => `<div class="fav-vid"${wait}>${thumb}<div class="fav-vt">${title}</div><div class="vid-meta">${meta}</div>${ch}</div>`;
+  const empty = (n) => card('<span class="up-thumb"></span>', '', '&nbsp;', '<span class="up-ch">&nbsp;</span>', ' aria-hidden="true"').repeat(n);
+  if (!files) return `<span class="sr-only">Loading videos…</span><div class="fav-strip" aria-hidden="true">${empty(Math.min(12, who.length))}</div>`;     // empty cards of the same size
+  const wait = Math.min(6, files.filter((p) => p === undefined).length);
+  const all = files.flatMap((p, k) => (p?.videos || []).filter((v) => v[2] >= from).sort((a, b) => b[2] - a[2]).map(([id, t, at, views, dur], i) => ({ c: who[k], id, t, at, views, dur, i })));
+  if (!all.length && !wait) return files.some((p) => p?.error) ? '<p>Couldn\'t load their videos. <button type="button" class="link-btn" data-fav-retry>Try again</button></p>' : '<p>Their newest videos show up here after the next nightly update.</p>';
+  const newest = (a, b) => b.at - a.at, old = shown.map((id) => all.find((v) => v.id === id)).filter(Boolean), rest = all.filter((v) => !old.includes(v));
+  const some = [...old, ...[...rest.filter((v) => v.i < 2).sort(newest), ...rest.filter((v) => v.i > 1).sort(newest)].slice(0, Math.max(0, 12 - wait - old.length)).sort(newest)];
+  shown.splice(0, shown.length, ...some.map((v) => v.id));
+  return `<div class="fav-strip">${some.map((v) => {
+    const url = `https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}`;
+    return card(`<a class="up-thumb" href="${esc(url)}" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true">${thumbHtml(v.id)}${v.dur ? `<i>${fmtDur(v.dur)}</i>` : ''}</a>`,
+      `<a class="up-title" href="${esc(url)}" target="_blank" rel="noopener">${esc(v.t)}</a>`,
+      `${before && v.at > before ? '<b class="fav-new">New</b> ' : ''}${timeAgo(v.at)} · ${fmtN(v.views)} view${v.views === 1 ? '' : 's'}`,
+      `<a class="up-ch" href="${esc(creatorHref(v.c))}" data-creator="${esc(creatorKey(v.c))}">${avatarHtml(v.c)}<span>${esc(v.c.name)}</span></a>`);
+  }).join('')}${empty(wait)}</div>`;
 }
 const crFavBtn = (c) => `<button class="btn${isFav(c) ? ' fav-on' : ''}" type="button" data-cr="fav" id="cr-fav">${isFav(c) ? '★ Favourite' : '☆ <span class="m-hide">Add to favourites</span><span class="m-show">Favourite</span>'}</button>`;
 function rowHtml(c) {
@@ -412,11 +575,11 @@ function rowHtml(c) {
     <td class="c-sub" data-label="Subscribers"><span class="big${c.subscribers == null ? ' dim' : ''}">${fmtSubs(c.subscribers)}</span></td>
     <td class="c-views" data-label="Views"><span class="tnum${c.totalViews == null ? ' dim' : ''}">${fmtN(c.totalViews)}</span></td>
     <td class="c-vpv" data-label="Views per new video"><span class="tnum${c.medianViews == null ? ' dim' : ''}">${fmtN(c.medianViews)}</span></td>
-    <td class="c-uploads" data-label="Total uploads"><span class="tnum${c.videoCount == null ? ' dim' : ''}">${c.videoCount == null ? '—' : c.videoCount.toLocaleString()}</span></td>
+    <td class="c-uploads" data-label="Total uploads"><span class="tnum${c.videoCount == null ? ' dim' : ''}">${c.videoCount == null ? '—' : c.videoCount.toLocaleString('en-US')}</span></td>
     <td class="c-recent" data-label="Uploads ${state.uploadWin === 1 ? '24h' : state.uploadWin + 'd'}">${recentHtml(c)}</td>
     <td class="c-g1" data-label="Sub growth">${pill(sd, 'subs', 1)}</td>
     <td class="c-g2" data-label="View growth">${pill(vd, 'views', 100)}</td>
-    <td class="c-upl" data-label="Uploading"><span class="status ${esc(c.uploading)}"><i></i>${UPLOAD[c.uploading] || '—'}</span></td>
+    <td class="c-upl" data-label="Uploading">${statusHtml(c)}</td>
     <td class="c-open"><button type="button" data-act="details">Graphs &amp; details</button><a href="${esc(ytLink(c))}" target="_blank" rel="noopener">Open on YouTube ↗</a></td>
     <td class="c-admin admin-only">
       <button class="row-btn" data-act="fetch" title="Fetch this channel's stats now"><svg width="14" height="14"><use href="#i-refresh"/></svg></button>
@@ -467,6 +630,9 @@ function measureRows() {
 }
 // Add rows until there are about 1.5 screens of them below the visible area. Runs while scrolling (see app.js).
 function fillRows() {
+  // someone is at the links at the bottom with the keyboard: don't push them away (unless they have scrolled on since)
+  const foot = $('.foot:focus-visible, .foot :focus-visible')?.getBoundingClientRect();
+  if (foot && foot.bottom > 0 && foot.top < innerHeight) return;
   if (shownCount >= currentRows.length) return;
   const at = measureRows(), short = innerHeight * 2.5 - at.end;
   if (!at.on || short <= 0) return;   // while another tab is showing nothing has a size; this runs again when the list is back
@@ -606,6 +772,15 @@ $('#fav-start')?.addEventListener('click', (e) => {
   const at = $$('#fav-start button').indexOf(b);
   toggleFav(c); $$('#fav-start button')[at]?.focus({ preventScroll: true });
 });
+$('#fav-news')?.addEventListener('click', (e) => { if (e.target.closest('[data-fav-retry]')) { putFavVids(''); $('#fav-news-h').focus({ preventScroll: true }); renderFavNews(); } });
+// Closing a creator who isn't a favourite any more: the card they were opened from is gone, so the keyboard goes on next to it
+let favFrom = 0;
+$('#fav-news')?.addEventListener('click', (e) => { const v = e.target.closest('.fav-vid'); favFrom = v ? [...v.parentNode.children].indexOf(v) : 0; });
+$('#dlg-creator').addEventListener('close', (e) => { const d = e.currentTarget, at = document.activeElement; if (!d.open && state.view === 'favourites' && (at === document.body || d.contains(at))) focusFavVid(favFrom); });      // (at first the focus can still be in the closed window)
+function focusFavVid(at) {
+  const all = $$('#fav-vids .fav-vid .up-ch[href]');
+  ($('#fav-news').hidden ? $('#tabs a.on') : all[Math.min(at, all.length - 1)] || $('#fav-news-h'))?.focus({ preventScroll: true });
+}
 function emptyText() {
   const failed = state.source === 'none', fav = state.favOnly && (!state.favs.size || !filtersActive());
   $('#empty-h').textContent = failed ? "Couldn't load the creator list" : fav ? 'No favourites yet' : state.favOnly ? 'None of your favourites match' : 'No creators match';
@@ -619,9 +794,17 @@ function emptyText() {
   const near = $('#empty-near') || {}; near.hidden = !some.length;
   setHtml(near, some.length ? `<span>${hidden.length ? 'Hidden by your filters:' : 'Did you mean:'}</span> ${some.map((c) => `<button type="button" class="btn" data-near="${esc(c.name)}">${esc(c.name)}</button>`).join(' ')}` : '');
 }
+// Searched, sorted or filtered before the list is there: say that it's coming, or the page seems to ignore it
+function showWaiting() {
+  const loading = !state.source, asked = filtersActive() || state.sortKey !== 'subscribers' || state.sortDir !== -1 || winKey() !== 1;
+  const el = $('#waiting'), text = loading && asked ? `Loading the full list. ${state.q ? 'Your search works' : 'Your choice shows'} as soon as it is here.` : '';
+  $('#tbody').classList.toggle('waiting', !!text);
+  if (el && el.textContent !== text) { if (text && el.firstChild) el.firstChild.textContent = text; else el.innerHTML = text && `<span>${text}</span>`; }     // (a new <span> would fade in again)
+  if (loading) markControls();
+}
 // Show the list as it's searched, filtered and sorted now
 function render() {
-  syncActiveCard();
+  syncActiveCard(); showWaiting();
   $('#clear-btn').classList.toggle('show', filtersActive());
   const on = [state.type, state.filters.upload.size, langsOn().length, state.range.subs || state.range.views].filter(Boolean).length;
   const more = $('#filters-btn'); if (more) { more.textContent = on ? `Filters (${on})` : 'Filters'; more.classList.toggle('on', on > 0); }
@@ -653,8 +836,8 @@ function render() {
   $('#empty').classList.toggle('show', !n);
   if (!n) emptyText();
   renderFavStart();
-  setHtml($('#count'), !total ? '' : n === total ? `<b>${total.toLocaleString()}</b> creators` : `<b>${n.toLocaleString()}</b> of ${total.toLocaleString()}`);
-  $('.rng-count').textContent = total ? `${n.toLocaleString()} creator${n === 1 ? ' matches' : 's match'}` : '';
+  setHtml($('#count'), !total ? '' : n === total ? `<b>${total.toLocaleString('en-US')}</b> creators` : `<b>${n.toLocaleString('en-US')}</b> of ${total.toLocaleString('en-US')}`);
+  $('.rng-count').textContent = total ? `${n.toLocaleString('en-US')} creator${n === 1 ? ' matches' : 's match'}` : '';
   syncUrlSoon();
   markControls();
 }
@@ -663,7 +846,8 @@ function render() {
 // it's still the same list, so the visitor keeps the place they scrolled to and the rows they had.
 function showRows(old) {
   const view = JSON.stringify([state.q, state.type, [...state.filters.upload], langsOn(), state.range, state.sortKey, state.sortDir, state.favOnly]);
-  const same = shownView === null || view === shownView;
+  // (the first list has the same rows as the page itself, unless someone has searched, filtered or sorted already)
+  const same = shownView === null ? !filtersActive() && state.sortKey === 'subscribers' && state.sortDir === -1 : view === shownView;
   shownView = view;
   rowSig = [state.uploadWin, compact.matches && state.sortKey, state.q].join('|');
   const at = measureRows();

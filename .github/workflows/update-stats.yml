@@ -53,8 +53,7 @@ jobs:
           node-version: 22
 
       - name: Already updated today (Pacific)?
-        id: gate
-        if: github.event_name == 'schedule'
+        id: gate                     # (only a start by the clock is ever skipped: by hand or from outside it always runs)
         run: |
           node -e '
             const fs = require("fs");
@@ -62,7 +61,7 @@ jobs:
             let last = null;
             try { last = JSON.parse(fs.readFileSync("backups/tracker-data.json", "utf8")).updatedAt; } catch (e) {}
             const hour = new Date().toLocaleString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", hourCycle: "h23" });
-            const skip = (last && day(last) === day(Date.now())) || hour === "23" || !last;   // (no list yet: see "import")
+            const skip = process.env.GITHUB_EVENT_NAME === "schedule" && ((last && day(last) === day(Date.now())) || hour === "23" || !last);   // (no list yet: see "import")
             let left = 0;                 // channels from the import list that nobody has looked at yet
             try { left = JSON.parse(fs.readFileSync("backups/import-report.json", "utf8")).left; } catch (e) {}
             console.log(`Pacific now: ${day(Date.now())} ${hour}h, last update: ${last ? day(last) : "never"} -> ${skip ? "skip" : "run"}`);
@@ -70,9 +69,10 @@ jobs:
           '
 
       - name: Add the channels from the import list
+        id: import
         # by hand, or on its own in the next nightly update while channels are left (the day's YouTube limit doesn't fit them all)
-        if: github.event.inputs.import == 'true' || (steps.gate.outputs.skip == 'false' && steps.gate.outputs.left == 'true')
-        continue-on-error: ${{ github.event_name == 'schedule' }}   # the night's numbers matter more
+        if: github.event.inputs.import == 'true' || (steps.gate.outputs.skip != 'true' && steps.gate.outputs.left == 'true')
+        continue-on-error: ${{ github.event.inputs.import != 'true' }}   # the night's numbers matter more
         timeout-minutes: 10
         run: node scripts/import.mjs
         env:
@@ -110,10 +110,12 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for f in backups/tracker-data.json backups/history.json backups/avatars.json backups/highlights.json backups/view-fixes.json backups/auto-changes.json backups/candidates.json backups/drift.json backups/import-report.json js/core.js index.html sitemap.xml; do if [ -f "$f" ]; then git add "$f"; fi; done
+          # last night's sitemap, for "Ping search engines" below: clean-history.mjs takes it out of the history
+          git show HEAD:sitemap.xml > "$RUNNER_TEMP/sitemap-before.xml" || echo "No sitemap from before"
+          for f in backups/tracker-data.json backups/history.json backups/avatars.json backups/highlights.json backups/view-fixes.json backups/auto-changes.json backups/candidates.json backups/quota.json backups/drift.json backups/import-report.json js/core.js index.html sitemap.xml; do if [ -f "$f" ]; then git add "$f"; fi; done
           if [ -d c ]; then git add -A c; fi   # creator pages (new, changed and removed)
           # the lists with an address of their own (scripts/lists.mjs). One that isn't there (yet) is skipped.
-          for d in most-subscribed-gorilla-tag-youtubers gorilla-tag-youtubers-to-watch gilla-youtubers es ru; do
+          for d in most-subscribed-gorilla-tag-youtubers gorilla-tag-youtubers-to-watch gilla-youtubers higher-or-lower gorilla-tag-youtubers-who-stopped small-gorilla-tag-youtubers es ru; do
             if [ -d "$d" ]; then git add -A "$d" || echo "Nothing in $d/ to add"; fi
           done
           if [ -d v ]; then git add -A v; fi   # creator profile extras: banner, recent videos, own history
@@ -158,3 +160,12 @@ jobs:
         continue-on-error: true          # never fails the stats update
         timeout-minutes: 8               # (waits up to 6 for tonight's pages to be online)
         run: node scripts/indexnow.mjs
+        env:
+          SITEMAP_BEFORE: ${{ runner.temp }}/sitemap-before.xml
+
+      # The steps above never stop the update, so without this nobody would see that one of them went wrong
+      - name: Did everything work?
+        if: steps.discover.outcome == 'failure' || steps.import.outcome == 'failure'
+        run: |
+          echo "::error::Tonight's numbers are published, no need to run it again. What went wrong: new channels (${{ steps.discover.outcome }}), channels from the import list (${{ steps.import.outcome || 'skipped' }})."
+          exit 1
