@@ -46,7 +46,7 @@ const COLOURS = [['#29c2ee', '#ff8a3d'], ['#6ad8f7', '#ffb27d'], ['#03202b', '#2
   ['rgba(41, 194, 238', 'rgba(255, 138, 61'], ['rgba(41,194,238', 'rgba(255,138,61'], ['rgba(9, 145, 192', 'rgba(224, 98, 20']];
 const TEXT = [
   ['most-subscribed-geometry-dash-youtubers', 'most-subscribed-gorilla-tag-youtubers'], ['youtubers-de-geometry-dash', 'youtubers-de-gorilla-tag'],
-  ['geometry-dash-youtubers-to-watch', 'gorilla-tag-youtubers-to-watch'], ['geometry-dash-youtubers-who-stopped', 'gorilla-tag-youtubers-who-stopped'], ['youtubery-geometry-dash', 'youtubery-gorilla-tag'],
+  ['geometry-dash-youtubers-to-watch', 'gorilla-tag-youtubers-to-watch'], ['geometry-dash-youtubers-who-stopped', 'gorilla-tag-youtubers-who-stopped'], ['small-geometry-dash-youtubers', 'small-gorilla-tag-youtubers'], ['youtubery-geometry-dash', 'youtubery-gorilla-tag'],
   ['channelranks.com/geometry-dash', 'channelranks.com/gorilla-tag'], ['/geometry-dash/', '/gorilla-tag/'], ['\\/geometry-dash\\/', '\\/gorilla-tag\\/'], ['Geometry Dash', 'Gorilla Tag'],
   ['gd-tracker-v2-', 'gtag-tracker-'], ['gd-favs', 'gtag-favs'], ['gd-compact', 'gtag-compact'], ['gd-hidecols', 'gtag-hidecols'], ['gd-showcols', 'gtag-showcols'], ['gd-sugg', 'gtag-sugg'], ['gd-game', 'gtag-game'],
   ['`gd-youtubers-', '`gtag-youtubers-'], ['`gd-tracker-$', '`gtag-tracker-$'], [/\bGD\b/g, 'GTag'],
@@ -87,10 +87,12 @@ const FILES = {
   'scripts/creator-page.mjs': [['Another game: <a href="/gorilla-tag/">Gorilla Tag YouTubers</a>', 'Another game: <a href="{other-path}">{other-name} YouTubers</a>']], 'scripts/site-data.mjs': [], 'scripts/indexnow.mjs': [],
   'scripts/clean-history.mjs': [],
   'scripts/game.mjs': [['Another game: <a href="/gorilla-tag/${GAME}">Gorilla Tag YouTubers</a>', 'Another game: <a href="{other-path}${GAME}">{other-name} YouTubers</a>']],
-  'scripts/lists.mjs': [["GILLA_LIST = '';", "GILLA_LIST = 'gilla-youtubers/';"]],
+  'scripts/lists.mjs': [
+    ["GILLA_LIST = '';", "GILLA_LIST = 'gilla-youtubers/';"],
+    [/const GAME_WORDS = .*\nexport const GAME_WORDS_ARE = .*/, () => "const GAME_WORDS = /gorilla\\s?tag|\\bg\\s?tag\\b|\\bgilla/i;\nexport const GAME_WORDS_ARE = 'Gorilla Tag or Gilla';"],
+  ],
   'scripts/more-lists.mjs': [
     [/const OTHER_GAME = \{.*\};\n/, () => "const OTHER_GAME = { name: '{other-name}', top: '{other-path}{other-list}/', watch: '{other-path}{other-watch}/' };\n"],
-    [/const GAME_WORDS = .*\nconst GAME_WORDS_ARE = .*/, () => "const GAME_WORDS = /gorilla\\s?tag|\\bg\\s?tag\\b|\\bgilla/i;\nconst GAME_WORDS_ARE = 'Gorilla Tag or Gilla';"],
     ['Everyone below uploaded in the last 30 days.', 'Everyone below uploaded in the last 30 days. Videos about Gilla count too.'],
     ['посвящено Geometry Dash или если он стал известен благодаря этой игре', 'посвящено Gorilla Tag или Gilla либо если он стал известен благодаря этим играм'],
   ],
