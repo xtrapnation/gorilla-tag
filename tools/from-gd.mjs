@@ -74,7 +74,7 @@ const FILES = {
   'js/public.js': [['${FS_ROOT}/suggestions?', '${FS_URL}/suggestions?']],
   'js/admin.js': [['Saved in tracker/data → reviewDismissed', 'Saved in games/gorilla-tag → reviewDismissed'], ['const SUGGESTIONS = `${FS_ROOT}/suggestions`;', 'const SUGGESTIONS = `${FS_URL}/suggestions`;'],
     ["'Gorilla Tag' : 'Geometry Dash'}: ${VIS_LAND", "'Gorilla Tag' : '{other-name}'}: ${VIS_LAND"], ["[['/gorilla-tag/', 'Gorilla Tag']]", "[['{other-path}', '{other-name}']]"]],
-  'js/creator.js': [["['var(--accent)', 'var(--gold)', 'var(--rose)', 'var(--green)']", "['var(--accent)', 'var(--t-big)', 'var(--t-mega)', 'var(--green)']"]],
+  'js/creator.js': [["['var(--accent)', 'var(--gold)', 'var(--rose)', 'var(--text)']", "['var(--accent)', 'var(--t-big)', 'var(--t-mega)', 'var(--text)']"]],
   'js/visits.js': [
     // one visitor count for all of channelranks.com; the first page says which game it was
     ['const x = { r: visitSource(), l: land,', "const x = { r: visitSource(), l: `gt ${land}`,"], ["|| 'creators');\n    let z", "|| 'creators');     // (at most 16 characters with the \"gt \" in front)\n    let z"],
