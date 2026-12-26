@@ -33,6 +33,7 @@ const HANDLED = process.env.HANDLED_PATH || '';
 const DRY_RUN = process.env.DRY_RUN === '1';
 const MIN_SUBS = 1000;
 const MAX_CHECKS = 220;          // channels checked per run (2 quota units each)
+const MAX_LABELS = 60;           // channels whose Shorts / Longform label is compared with all their videos per run (6 units each)
 const DAY = 864e5;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -221,15 +222,38 @@ function backAgain(c, now) {
   return { channelId: c.channelId, name: c.name, count: ours.length, of: vids.length, title: ours[0][1].slice(0, 90), at: ours[0][2] };
 }
 
-// The label says Shorts or Longform. Do the stored videos say the other one? Only when it's clear: at least 8 of them, and four in five
-// of the videos and of their views are up to 60 seconds (Shorts) or over 3 minutes (Longform). Streams are left out (isStream).
+// The label says Shorts or Longform. Do the newest videos say the other one? At least 8 of them, and four in five of the videos and of
+// their views are up to 60 seconds (Shorts) or over 3 minutes (Longform). Streams are left out (isStream). That alone doesn't make the
+// label wrong: a channel with ten years of long videos can be posting Shorts right now. So shortsShare then looks at the whole channel.
 function otherType(c) {
-  const all = (profileOf(c.channelId).videos || []).filter((v) => v?.[4] > 0), vids = all.filter((v) => !isStream({ t: String(v[1]), dur: v[4] }));
+  const vids = (profileOf(c.channelId).videos || []).filter((v) => v?.[4] > 0 && !isStream({ t: String(v[1]), dur: v[4] }));
   if (vids.length < 8) return null;
   const from = c.type === 'shorts' ? 'shorts' : 'regular', to = from === 'shorts' ? 'regular' : 'shorts', views = (list) => list.reduce((n, v) => n + (v[3] || 0), 0);
   const fit = vids.filter((v) => (to === 'shorts' ? v[4] <= 60 : v[4] > 180));
   if (fit.length < vids.length * 0.8 || views(fit) < views(vids) * 0.8) return null;
-  return { channelId: c.channelId, name: c.name, field: 'type', from, to, why: `${fit.length} of ${vids.length} videos are ${to === 'shorts' ? 'up to 60 seconds' : 'over 3 minutes'}${vids.length < all.length ? ' (streams not counted)' : ''}.` };
+  return { channelId: c.channelId, name: c.name, field: 'type', from, to };
+}
+// How much of a channel is Shorts, over all its years. YouTube has lists of every channel's Shorts (UUSH…) and long videos (UULF…), which
+// say how many there are, and the same two with the most watched first (UUPS…, UULP…): the views of the top 50 of each are compared.
+// Streams are in none of them. 6 units. → { count: Shorts and long videos, uploads, views: how much of those is Shorts, 0 to 1 }, null: can't tell
+async function shortsShare(id) {
+  const list = (kind, max) => yt(`playlistItems?part=contentDetails&maxResults=${max}&playlistId=${kind}${id.slice(2)}`);
+  const total = async (kind) => (await list(kind, 1)).pageInfo?.totalResults || 0;
+  const top = async (kind) => {
+    const ids = ((await list(kind, 50)).items || []).map((it) => it.contentDetails?.videoId).filter(Boolean);
+    const vids = ids.length ? (await yt(`videos?part=statistics&id=${ids.join(',')}&maxResults=50`)).items || [] : [];
+    return { any: ids.length > 0, views: vids.reduce((n, v) => n + (parseInt(v.statistics?.viewCount) || 0), 0) };
+  };
+  const shorts = await total('UUSH'), long = await total('UULF'), topS = await top('UUPS'), topL = await top('UULP');
+  const count = shorts + long, views = topS.views + topL.views;
+  if (!count || !views || topS.any !== shorts > 0 || topL.any !== long > 0) return null;      // (one of the lists is missing)
+  return { count, uploads: shorts / count, views: topS.views / views };
+}
+// The label is only called wrong when most of all uploads and most of the views are the other kind: 60% of both
+function typeDoubt(x, share) {
+  const [uploads, views] = [share.uploads, share.views].map((n) => (x.to === 'shorts' ? n : 1 - n));
+  if (!(uploads >= 0.6 && views >= 0.6)) return null;
+  return { ...x, why: `${Math.round(uploads * 100)}% of all ${share.count.toLocaleString('en-US')} uploads are ${x.to === 'shorts' ? 'Shorts' : 'long videos'}, and ${Math.round(views * 100)}% of the views of the top videos.` };
 }
 
 // The weekly search: popular GTag videos of the last 7 days, in the languages GTag YouTube is big in
@@ -348,6 +372,9 @@ async function main() {
     const subs = parseInt(it.statistics?.subscriberCount) || 0;
     const gd = looksGD(r);
     if (!gd && meta.source !== 'visitor') { keep.delete(id); rejected++; continue; }
+    // Shorts or Longform: by the whole channel, uploads and views counting the same. If that can't be read, by the last 50 uploads.
+    const share = await shortsShare(id).catch((e) => { if (e.fatal) throw e; return null; });
+    if (share) r.type = share.uploads + share.views > 1 ? 'shorts' : 'regular';
     const handle = ch.handle && ch.handle.startsWith('@') ? ch.handle : ch.handle ? '@' + ch.handle : '';
     keep.set(id, {
       channelId: id, name: ch.title, url: handle ? `https://www.youtube.com/${handle}` : `https://www.youtube.com/channel/${id}`,
@@ -398,10 +425,20 @@ async function main() {
   // …and the other way round: Inactive by hand, but making GTag again. Every night anew, from the stored videos (no YouTube calls).
   // Not the flagged ones: there most of the last 50 videos are something else. "Keep" in Review adds back:<channelId> to reviewDismissed.
   const back = creators.filter((c) => c.channelId && c.uploading === 'no' && c.uploadingMode !== 'auto' && !flagged.has(c.channelId) && !dismissed.has('back:' + c.channelId)).map((c) => backAgain(c, now)).filter(Boolean);
-  // Shorts / Longform labels the videos contradict, the same way. "Keep" adds type:<channelId>. The label itself is only changed by the owner.
-  const types = creators.filter((c) => c.channelId && !dismissed.has('type:' + c.channelId)).map(otherType).filter(Boolean);
-  fs.writeFileSync(DRIFT, JSON.stringify({ updatedAt: new Date(now).toISOString(), flagged: [...flagged.values()].filter(fresh), back, types }) + '\n');
-  console.log(`Marked inactive, but making GTag again: ${back.length}. Shorts / Longform labels that look wrong: ${types.length}`);
+  // Shorts / Longform labels the videos contradict: first the newest videos, then the whole channel, which is remembered (looked) and read
+  // again after 28 days. "Keep" adds type:<channelId>. The label itself is only changed by the owner.
+  const looked = new Map((driftPrev.looked || []).filter((x) => now - Date.parse(x.at) < 30 * DAY).map((x) => [x.channelId, x]));
+  const maybe = creators.filter((c) => c.channelId && !dismissed.has('type:' + c.channelId)).map(otherType).filter(Boolean);
+  let asks = MAX_LABELS;
+  for (const { channelId } of maybe) {
+    if (now - Date.parse(looked.get(channelId)?.at || 0) < 28 * DAY || asks <= 0) continue;
+    asks--;
+    try { const share = await shortsShare(channelId); if (share) looked.set(channelId, { channelId, at: new Date(now).toISOString(), ...share }); }
+    catch (e) { if (e.fatal) { console.log("::warning::YouTube's units for today are used up, so not every Shorts / Longform label was checked"); asks = 0; } }
+  }
+  const seen = maybe.filter((x) => looked.has(x.channelId)), types = seen.map((x) => typeDoubt(x, looked.get(x.channelId))).filter(Boolean);
+  fs.writeFileSync(DRIFT, JSON.stringify({ updatedAt: new Date(now).toISOString(), flagged: [...flagged.values()].filter(fresh), back, types, looked: seen.map((x) => looked.get(x.channelId)) }) + '\n');
+  console.log(`Marked inactive, but making GTag again: ${back.length}. Shorts / Longform labels that look wrong: ${types.length} (${maybe.length} by their newest videos, ${maybe.length - seen.length} of those not checked yet)`);
   console.log(`Drift check: ${driftChecked} tracked channels rechecked, ${flagged.size} flagged as maybe not GTag any more`);
 
   // Who was looked at for the first list of a new tracker (scripts/import.mjs): after 30 days only that and the answer, no numbers
