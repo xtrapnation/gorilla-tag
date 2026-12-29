@@ -93,13 +93,14 @@ const FILES = {
   'scripts/clean-history.mjs': [], 'scripts/units.mjs': [],
   'scripts/game.mjs': [['Another game: <a href="/gorilla-tag/${GAME}">Gorilla Tag YouTubers</a>', 'Another game: <a href="{other-path}${GAME}">{other-name} YouTubers</a>']],
   'scripts/lists.mjs': [
+    ["WATCH_LIST = '',", "WATCH_LIST = 'geometry-dash-youtubers-to-watch/',"], [/^\/\/ \(WATCH_LIST: .*\n/m, ''],
     ["GILLA_LIST = '';", "GILLA_LIST = 'gilla-youtubers/';"],
     [/const GAME_WORDS = .*\nexport const GAME_WORDS_ARE = .*/, () => "const GAME_WORDS = /gorilla\\s?tag|\\bg\\s?tag\\b|\\bgilla/i;\nexport const GAME_WORDS_ARE = 'Gorilla Tag or Gilla';"],
     // (a title that names both counts as Gilla: "gorilla tag" is a hashtag under most of its videos)
     ['UPLOAD_GAMES = null;', 'UPLOAD_GAMES = { gilla: /gilla/i, gt: /gorilla\\s?tag|\\bg\\s?tag|gtag/i };'],
   ],
   'scripts/more-lists.mjs': [
-    [/const OTHER_GAME = \{.*\};\n/, () => "const OTHER_GAME = { name: '{other-name}', top: '{other-path}{other-list}/', watch: '{other-path}{other-watch}/' };\n"],
+    [/const OTHER_GAME = \{.*\};\n/, () => "const OTHER_GAME = { name: '{other-name}', top: '{other-path}{other-list}/' };\n"],
     ['Everyone below uploaded in the last 30 days.', 'Everyone below uploaded in the last 30 days. Videos about Gilla count too.'],
     ['посвящено Geometry Dash или если он стал известен благодаря этой игре', 'посвящено Gorilla Tag или Gilla либо если он стал известен благодаря этим играм'],
   ],
@@ -171,7 +172,7 @@ const FILES = {
   'dabe202c539e21816916a0ae0517c850.txt': [],
 };
 // {other-name} and {other-path} in the changes above: the other game itself, put in at the very end, after the check for leftovers
-const OTHER = [['{other-name}', 'Geometry Dash'], ['{other-short}', 'GD'], ['{other-path}', '/geometry-dash/'], ['{other-list}', 'most-subscribed-geometry-dash-youtubers'], ['{other-es}', 'es/youtubers-de-geometry-dash'], ['{other-watch}', 'geometry-dash-youtubers-to-watch']];
+const OTHER = [['{other-name}', 'Geometry Dash'], ['{other-short}', 'GD'], ['{other-path}', '/geometry-dash/'], ['{other-list}', 'most-subscribed-geometry-dash-youtubers'], ['{other-es}', 'es/youtubers-de-geometry-dash']];
 // allowed to mention the other game: where a visitor came from, and the list of other games. (The list and the suggestions of the other
 // tracker are never allowed.)
 const LEFTOVER = /[Gg]eometry|Геометри|tracker\/data\b|\$\{(FS_)?ROOT\}\/suggestions|\bGD\b|[Rr]ob[Tt]op|\bgd-(?!theme|vid|owner|excl|notrack|visit|vbasic|yt-tracker|tracker-ytkey)/, FINE = /gdbrowser|OTHER_GAMES/;

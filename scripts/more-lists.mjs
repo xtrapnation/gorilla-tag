@@ -15,7 +15,7 @@ import { LIST_PAGE_CSS, inWords, rows, table, data, otherLists } from './list-pa
 import { WATCH_LIST, GILLA_LIST, STOPPED_LIST, RUSSIAN_LIST, SOURCE, ytLogo, SMALL_LIST, GAME_WORDS_ARE, aboutTheGame, stillAboutIt, aboutGilla, isUploading } from './lists.mjs';
 
 const SIZE = 100, WATCH_SIZE = 25, STOPPED_SIZE = 50;
-const OTHER_GAME = { name: 'Geometry Dash', top: '/geometry-dash/most-subscribed-geometry-dash-youtubers/', watch: '/geometry-dash/geometry-dash-youtubers-to-watch/' };
+const OTHER_GAME = { name: 'Geometry Dash', top: '/geometry-dash/most-subscribed-geometry-dash-youtubers/' };
 
 // What's in the column k (a video, or the date of the last one) goes under the channel's name on phones
 const VIDEO_CSS = `
@@ -61,7 +61,7 @@ ${withVideo('New video', channels, link, (c) => { const language = (c.language |
 ${first.length > 1 ? '<p class="go">Two lists: <a class="in" href="#long">channels with long videos</a> and <a class="in" href="#shorts">Shorts channels</a>.</p>\n' : ''}${part('long', 'Channels with long videos', long)}${part('shorts', 'Shorts channels', shorts)}<h2>How this list works</h2>
 <p>These are the ${WATCH_SIZE} biggest channels of each kind that uploaded in the last 30 days and are still about the game: at least one in four of their newest videos has ${GAME_WORDS_ARE} in the title, and no other big game. The video shown is the newest one that names the game, if there is one from the last 30 days. A channel that stops uploading leaves the list by itself.</p>
 <p>It goes by subscribers only, so it says who is big and uploading, not who is best. Smaller channels can be just as much fun: ${lists.has(SMALL_LIST) ? `see <a class="in" href="${up}${SMALL_LIST}">small Gorilla Tag YouTubers to watch</a>` : 'they are all in the tracker'}.</p>
-${ending({ up, total: ranked.length, lists, here: WATCH_LIST, other: `<a href="${OTHER_GAME.watch}">${OTHER_GAME.name} YouTubers to watch</a>` })}`;
+${ending({ up, total: ranked.length, lists, here: WATCH_LIST, other: otherTop() })}`;
 }
 
 // ── Small ones to watch ───────────────────────────────────
