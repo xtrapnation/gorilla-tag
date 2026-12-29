@@ -93,7 +93,8 @@ const FILES = {
   'scripts/clean-history.mjs': [], 'scripts/units.mjs': [],
   'scripts/game.mjs': [['Another game: <a href="/gorilla-tag/${GAME}">Gorilla Tag YouTubers</a>', 'Another game: <a href="{other-path}${GAME}">{other-name} YouTubers</a>']],
   'scripts/lists.mjs': [
-    ["WATCH_LIST = '',", "WATCH_LIST = 'geometry-dash-youtubers-to-watch/',"], [/^\/\/ \(WATCH_LIST: .*\n/m, ''],
+    ["WATCH_LIST = '',", "WATCH_LIST = 'geometry-dash-youtubers-to-watch/',"], [/^\/\/ \(WATCH_LIST and .*\n/m, ''],
+    ["SMALL_LIST = '';", "SMALL_LIST = 'small-geometry-dash-youtubers/';"],
     ["GILLA_LIST = '';", "GILLA_LIST = 'gilla-youtubers/';"],
     [/const GAME_WORDS = .*\nexport const GAME_WORDS_ARE = .*/, () => "const GAME_WORDS = /gorilla\\s?tag|\\bg\\s?tag\\b|\\bgilla/i;\nexport const GAME_WORDS_ARE = 'Gorilla Tag or Gilla';"],
     // (a title that names both counts as Gilla: "gorilla tag" is a hashtag under most of its videos)
