@@ -70,12 +70,12 @@ const FILES = {
   '404.html': [],
   'css/site.css': [], 'css/admin.css': [],
   'js/core.js': [
-    ["doc: 'tracker/data',        ", "doc: 'games/gorilla-tag',   "], ["quotaOther: ['Gorilla Tag', '/gorilla-tag/", "quotaOther: ['{other-name}', '{other-path}"], [/historyStart: '[\d-]+',/, () => `historyStart: '${/historyStart: '([\d-]+)'/.exec(mine('js/core.js'))?.[1] || '2026-12-24'}',`],
+    ["doc: 'tracker/data',        ", "doc: 'games/gorilla-tag',   "], ["quotaOthers: [['Gorilla Tag', '/gorilla-tag/", "quotaOthers: [['{other-name}', '{other-path}"], [/historyStart: '[\d-]+',/, () => `historyStart: '${/historyStart: '([\d-]+)'/.exec(mine('js/core.js'))?.[1] || '2026-12-24'}',`],
     [/const UPDATES = \[\n[\s\S]*?\n\];/, () => UPDATES],
   ],
   'js/public.js': [['${FS_ROOT}/suggestions?', '${FS_URL}/suggestions?']],
   'js/admin.js': [['Saved in tracker/data → reviewDismissed', 'Saved in games/gorilla-tag → reviewDismissed'], ['const SUGGESTIONS = `${FS_ROOT}/suggestions`;', 'const SUGGESTIONS = `${FS_URL}/suggestions`;'],
-    ["'Gorilla Tag' : 'Geometry Dash'}: ${VIS_LAND", "'Gorilla Tag' : '{other-name}'}: ${VIS_LAND"], ["[['/gorilla-tag/', 'Gorilla Tag']]", "[['{other-path}', '{other-name}']]"]],
+    ["LAND_GAMES[game] || 'Geometry Dash'", "LAND_GAMES[game] || '{other-name}'"], ["[['/gorilla-tag/', 'Gorilla Tag'], ", "[['{other-path}', '{other-name}'], "]],
   'js/creator.js': [["['var(--accent)', 'var(--gold)', 'var(--rose)', 'var(--text)']", "['var(--accent)', 'var(--t-big)', 'var(--t-mega)', 'var(--text)']"]],
   'js/visits.js': [
     // one visitor count for all of channelranks.com; the first page says which game it was

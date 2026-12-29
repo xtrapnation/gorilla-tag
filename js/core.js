@@ -19,7 +19,7 @@ const CONFIG = {
   changesUrl: 'backups/auto-changes.json',   // names / upload statuses the nightly job changed
   driftUrl: 'backups/drift.json',            // tracked channels that may not be mostly GTag any more, Inactive ones that make GTag again, and Shorts / Longform labels that look wrong
   quotaUrl: 'backups/quota.json',            // YouTube units used per night, for the owner
-  quotaOther: ['Geometry Dash', '/geometry-dash/backups/quota.json'],   // the other tracker has the same 10,000 a day
+  quotaOthers: [['Geometry Dash', '/geometry-dash/backups/quota.json'], ['Terraria', '/terraria/backups/quota.json']],   // the other trackers have the same 10,000 a day
   labelsUrl: 'backups/label-fixes.json',      // other labels that look wrong, for the owner to check (written by hand)
   localKey: 'gtag-tracker-local',           // ⚙️ must be unique per site (all sites on channelranks.com share storage)
   localAtKey: 'gtag-tracker-at',            // ⚙️ when that copy's stats were made (read by the script at the top of index.html)

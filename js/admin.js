@@ -524,7 +524,7 @@ async function fetchReviewData() {
   const missing = [], lost = (what) => { missing.push(what); return null; };
   const file = (what, url) => getJson(url).catch((e) => (e.status === 404 ? {} : lost(what)));
   const mine = (what, url) => ownerFetch(url).then((r) => (r.ok ? r.json() : lost(what))).catch(() => lost(what));
-  const [cands, changes, drift, labels, dis, sugg, quota, other] = await Promise.all([
+  const [cands, changes, drift, labels, dis, sugg, quota, others] = await Promise.all([
     file(REV_NEW, CONFIG.candidatesUrl),
     file('the automatic changes', CONFIG.changesUrl),
     file('the nightly checks of the list', CONFIG.driftUrl),
@@ -532,14 +532,14 @@ async function fetchReviewData() {
     mine('the ones you dismissed before', `${FS_URL}?mask.fieldPaths=reviewDismissed`),
     mine("visitors' suggestions", `${SUGGESTIONS}?pageSize=300`),
     file('the YouTube units', CONFIG.quotaUrl),
-    getJson(CONFIG.quotaOther[1]).catch(() => null),      // (only an extra)
+    Promise.all(CONFIG.quotaOthers.map(([name, url]) => getJson(url).then((q) => ({ name, nights: q.nights || [] })).catch(() => null))),      // (only an extra)
   ]);
   if (cands) rev.found = cands.candidates || [];
   if (changes) rev.changes = changes.changes || [];
   if (drift) { rev.flagged = rowsOf(drift.flagged); rev.returned = rowsOf(drift.back, (x) => x.count > 0 && x.of > 0 && typeof x.title === 'string' && !isNaN(new Date(x.at ?? NaN))); rev.types = rowsOf(drift.types, (x) => x.field === 'type' && ['shorts', 'regular'].includes(x.from) && ['shorts', 'regular'].includes(x.to)); }
   if (labels) rev.doubts = rowsOf(labels.labels, (x) => typeof x.from === 'string' && typeof x.to === 'string' && x.to);
   if (quota) rev.nights = quota.nights || [];
-  if (other) rev.others = other.nights || [];
+  rev.others = others.filter(Boolean);
   if (dis) rev.dismissed = new Set(fromFs(dis.fields?.reviewDismissed) || []);
   if (sugg) rev.suggested = (sugg.documents || []).map(readSuggestion);
   rev.missing = missing; rev.loaded = true;
@@ -597,9 +597,10 @@ function unitsHtml() {
   const [last] = rev.nights, day = (d) => new Date(d + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), num = (n) => n.toLocaleString('en-US');
   if (!last) return `<div class="rev-sec">YouTube units</div><div class="rev-empty">${rev.missing.includes('the YouTube units') ? 'Not loaded.' : 'Counted from the next nightly update on.'}</div>`;
   const row = (label, n, of, more = '') => `<tr><th scope="row">${label}</th><td aria-hidden="true"><i style="width:${Math.min(100, (n / of) * 100).toFixed(1)}%"></i></td><td>${num(n)}${more}</td></tr>`;
-  const used = unitsOf(last), other = rev.others.find((x) => x.day === last.day), left = UNITS_A_DAY - used - unitsOf(other);
+  const others = rev.others.map((o) => [o.name, o.nights.find((x) => x.day === last.day)]).filter(([, night]) => night);
+  const used = unitsOf(last), left = UNITS_A_DAY - used - others.reduce((a, [, night]) => a + unitsOf(night), 0);
   return `<div class="rev-sec">YouTube units</div>
-    <p class="rev-units-p">${last.out ? '<b class="out">The units ran out.</b> ' : ''}The update of ${day(last.day)} used <b>${num(used)}</b> of the ${num(UNITS_A_DAY)} units a day that both trackers share.${other ? ` ${esc(CONFIG.quotaOther[0])} used <b>${num(unitsOf(other))}</b>${left > 0 ? `, so <b>${num(left)}</b> were left` : ''}.` : ''}${last.searches ? ` Searches have a limit of their own: <b>${num(last.searches)}</b> of ${SEARCHES_A_DAY}.` : ''} What you fetch by hand comes on top, and a night that failed completely can be missing here.</p>
+    <p class="rev-units-p">${last.out ? '<b class="out">The units ran out.</b> ' : ''}The update of ${day(last.day)} used <b>${num(used)}</b> of the ${num(UNITS_A_DAY)} units a day that all trackers share.${others.length ? ` ${others.map(([name, night]) => `${esc(name)} used <b>${num(unitsOf(night))}</b>`).join(' and ')}${left > 0 ? `, so <b>${num(left)}</b> were left` : ''}.` : ''}${last.searches ? ` Searches have a limit of their own: <b>${num(last.searches)}</b> of ${SEARCHES_A_DAY}.` : ''} What you fetch by hand comes on top, and a night that failed completely can be missing here.</p>
     <table class="rev-units"><caption>What they went to</caption>${Object.entries(last.units).sort((a, b) => b[1] - a[1]).map(([k, n]) => row(esc(UNITS_FOR[k] || k), n, used)).join('')}</table>
     ${rev.nights.length > 1 ? `<table class="rev-units nights"><caption>Last ${Math.min(14, rev.nights.length)} nights, a full bar is ${num(UNITS_A_DAY)}</caption>${rev.nights.slice(0, 14).map((n) => row(day(n.day), unitsOf(n), UNITS_A_DAY, n.out ? ' <b class="out">ran out</b>' : '')).join('')}</table>` : ''}`;
 }
@@ -1232,10 +1233,11 @@ const VIS_LAND = { creators: 'Creators list', 'creator page': "A creator's page"
   'top list': 'Most subscribed page', creator: 'Shared creator link', rankings: 'Rankings', uploads: 'Top uploads', compare: 'Compare',
   milestones: 'Milestones', favourites: 'Favourites', game: 'Game' };
 const VIS_TABS = { creators: 'Creators', rankings: 'Rankings', uploads: 'Top uploads', compare: 'Compare', milestones: 'Milestones', favourites: 'Favourites' };
-// All trackers on channelranks.com count together. A page of the Gorilla Tag one has "gt " in front of its name.
-const landName = (l) => l === 'front page' || !VIS_LAND[l.replace(/^gt /, '')] ? VIS_LAND[l] || l : `${l.startsWith('gt ') ? 'Gorilla Tag' : 'Geometry Dash'}: ${VIS_LAND[l.replace(/^gt /, '')]}`;
+// All trackers on channelranks.com count together. A page of the others has "gt " (Gorilla Tag) or "tr " (Terraria) in front of its name.
+const LAND_GAMES = { gt: 'Gorilla Tag', tr: 'Terraria' };
+const landName = (l) => { const [, game, page] = /^(?:(gt|tr) )?(.*)$/.exec(l); return l === 'front page' || !VIS_LAND[page] ? VIS_LAND[l] || l : `${LAND_GAMES[game] || 'Geometry Dash'}: ${VIS_LAND[page]}`; };
 // …and somebody a visitor looked at can be from another tracker: its list is only fetched when such an id turns up
-const OTHER_TRACKERS = [['/geometry-dash/', 'Geometry Dash']];
+const OTHER_TRACKERS = [['/geometry-dash/', 'Geometry Dash'], ['/terraria/', 'Terraria']];
 let visOthers = null;                                         // channel id → { name, at, game }
 async function loadVisOthers() {
   visOthers = new Map();
