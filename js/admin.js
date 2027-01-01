@@ -876,7 +876,12 @@ async function deleteSuggestion(name) {
 /* ═══════════════ ADMIN: VISITORS WINDOW ═══════════════ */
 // A = the totals document, version = which copy of it, live = visits not added up yet, all = "Show all visits" was clicked,
 // out = visitors removed since the page was opened (id -> their visits), so they can be put back
-const vis = { A: null, range: 30, day: 0, excl: new Set(), version: null, live: null, all: false, out: new Map(), said: null };
+// sets: the totals of everything together (all) and of each tracker, each with its own A and out. The chosen one is vis.A, vis.out.
+const vis = { sets: {}, game: 'all', range: 30, day: 0, excl: new Set(), version: null, live: null, all: false, said: null,
+  get A() { return this.sets[this.game]?.A || null; }, get out() { return (this.sets[this.game] ||= { A: null, out: new Map() }).out; } };
+const VIS_GAMES = ['gd', 'gt', 'tr', 'all'];
+const visGameOf = (l) => (l === 'front page' ? 'front' : /^(gt|tr) /.exec(l || '')?.[1] || 'gd');      // (as in scripts/analytics.mjs)
+const visHere = (game) => vis.game === 'all' || vis.game === game;
 const fmtTime = (sec) => { sec = Math.round(sec || 0); if (sec < 60) return sec + 's'; const m = Math.floor(sec / 60); if (m < 60) return m + 'm' + (sec % 60 && m < 10 ? ' ' + (sec % 60) + 's' : ''); const h = Math.floor(m / 60); return h + 'h' + (m % 60 ? ' ' + (m % 60) + 'm' : ''); };
 // Working out the Pacific day of a moment is slow (dates with a time zone), and there are thousands of visits.
 // Pacific days start on a whole hour, so one answer per hour is enough.
@@ -886,15 +891,27 @@ function visDay(t) { const h = Math.floor(t / 36e5); let d = visDays.get(h); if 
 let visAnalyticsAt = 0, visLoading = null;
 const loadVisitors = () => visLoading || (visLoading = fetchVisitors().finally(() => { visLoading = null; }));
 async function fetchVisitors() {
-  const r = await ownerFetch(`${FS_ROOT}/tracker/analytics`);
+  const [r, ...rest] = await Promise.all(['all', 'gd', 'gt', 'tr'].map((g) => ownerFetch(`${FS_ROOT}/tracker/analytics${g === 'all' ? '' : '-' + g}`)));
   if (!r.ok && r.status !== 404) throw Object.assign(new Error('HTTP ' + r.status), { status: r.status });
   const doc = r.ok ? await r.json() : {}, A = JSON.parse(doc.fields?.json?.stringValue || 'null');
   const excl = new Set((doc.fields?.exclude?.arrayValue?.values || []).map((x) => x.stringValue));
   const mine = localStorage.getItem('gd-vid'); if (mine) excl.add(mine);
-  const was = vis.out; vis.out = new Map();
-  if (A) for (const k of excl) { const x = takeOut(A, k); if (was.has(k) && Object.keys(x.raw).length) vis.out.set(k, x); }      // hidden now, without waiting for the next count
-  Object.assign(vis, { A, excl, version: doc.updateTime || null });
+  const sets = { all: { A } };
+  await Promise.all(rest.map(async (q, i) => {          // (one that isn't there or doesn't load: its page says so)
+    let G = null; try { if (q.ok) G = JSON.parse((await q.json()).fields.json.stringValue); } catch (e) {}
+    if (G && A) quietDays(G, A); sets[['gd', 'gt', 'tr'][i]] = { A: G };
+  }));
+  for (const [g, x] of Object.entries(sets)) {
+    x.out = new Map(); const was = vis.sets[g]?.out;
+    if (x.A) for (const k of excl) { const t = takeOut(x.A, k); if (was?.has(k) && Object.keys(t.raw).length) x.out.set(k, t); }      // hidden now, without waiting for the next count
+  }
+  Object.assign(vis, { sets, excl, version: doc.updateTime || null });
   visAnalyticsAt = Date.now();
+}
+// Days on which nobody came to a tracker aren't in its totals: they're zeros in the graphs, from its first day on
+function quietDays(G, all) {
+  const first = Object.keys(G.days || {}).sort()[0];
+  if (first) for (const d of Object.keys(all.days)) if (d > first && !G.days[d]) G.days[d] = { visitors: 0, visits: 0, newVisitors: 0, seconds: 0, mobile: 0, hours: Array(24).fill(0) };
 }
 // Takes a visitor out of the totals on screen, the days' numbers included, and gives back what was taken. The days are made
 // of the same visits by scripts/analytics.mjs (addVisit, addDetails), so what counts there is taken off here.
@@ -928,8 +945,10 @@ function putBack(A, x) {
 async function removeVisitor(id, out) {
   if (!requireOwner()) return;
   const show = (gone) => {
-    if (gone) { vis.out.set(id, takeOut(vis.A, id)); vis.excl.add(id); }
-    else { const x = vis.out.get(id); if (x) putBack(vis.A, x); vis.out.delete(id); vis.excl.delete(id); }
+    for (const { A, out } of Object.values(vis.sets)) if (A) {
+      if (gone) out.set(id, takeOut(A, id)); else { const x = out.get(id); if (x) putBack(A, x); out.delete(id); }
+    }
+    if (gone) vis.excl.add(id); else vis.excl.delete(id);
     visPeopleFor = null; renderVisitors();
     $(`.vis-recent [data-vis-out="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
   };
@@ -949,12 +968,14 @@ function quickVisitors(A) {
   const quick = ([, t, sec, , , x]) => t <= settled && !!x && x.r === 'direct' && sec < 20 && !x.co && !x.se && !(x.tb & (x.tb - 1));
   return [...by].filter(([id, rows]) => !A.visitors?.[id] && rows.every(quick)).map(([id]) => id);
 }
+// (on the page of one tracker: only who was that quick everywhere, because removing takes them off all pages)
+const quickHere = () => { const ids = quickVisitors(vis.A); if (vis.game === 'all' || !ids.length || !vis.sets.all?.A) return ids; const all = new Set(quickVisitors(vis.sets.all.A)); return ids.filter((id) => all.has(id)); };
 async function removeQuick() {
   if (!requireOwner() || !vis.A) return;
-  const ids = quickVisitors(vis.A); if (!ids.length) return;
+  const ids = quickHere(); if (!ids.length) return;
   if (!confirm(`Remove ${ids.length} visitor${ids.length === 1 ? '' : 's'} from the numbers? They came straight to the site, stayed under 20 seconds and opened nothing.`)) return;
   let ok = false; try { ok = await saveExclude(ids, true); } catch (e) {}
-  if (ok) for (const id of ids) { if (!vis.out.has(id)) vis.out.set(id, takeOut(vis.A, id)); vis.excl.add(id); }
+  if (ok) for (const id of ids) { for (const { A, out } of Object.values(vis.sets)) if (A && !out.has(id)) out.set(id, takeOut(A, id)); vis.excl.add(id); }
   vis.said = ok ? [`✓ Removed ${ids.length} visitor${ids.length === 1 ? '' : 's'}.`, 'ok'] : ["Couldn't save that, so nothing changed. Try again.", 'err'];
   visPeopleFor = null; if ($('#dlg-visitors').open) renderVisitors();
 }
@@ -962,12 +983,12 @@ async function openVisitors() {
   if (!requireOwner()) return;
   $('#dlg-visitors').showModal();
   vis.all = false; vis.said = null;
-  if (vis.A) renderVisitors(); else $('#vis-body').innerHTML = '<div class="chart-msg" style="position:static;padding:30px">Loading…</div>';
-  if (!vis.A || Date.now() - visAnalyticsAt >= 60e3) {
+  if (vis.sets.all?.A) renderVisitors(); else $('#vis-body').innerHTML = '<div class="chart-msg" style="position:static;padding:30px">Loading…</div>';
+  if (!vis.sets.all?.A || Date.now() - visAnalyticsAt >= 60e3) {
     try { await loadVisitors(); if ($('#dlg-visitors').open) renderVisitors(); }
     catch (e) {
-      const text = !state.token ? 'Your sign-in expired. Sign in again to see the newest visitor numbers.' : `Couldn't load the ${vis.A ? 'newest ' : ''}visitor numbers. ${e.status < 500 ? e.message + '.' : loadErrorText(e)}`;
-      if (vis.A) ownerSay(text, 'err'); else $('#vis-body').innerHTML = `<div class="rev-empty">${esc(text)}</div>`;     // (older numbers stay on screen)
+      const text = !state.token ? 'Your sign-in expired. Sign in again to see the newest visitor numbers.' : `Couldn't load the ${vis.sets.all?.A ? 'newest ' : ''}visitor numbers. ${e.status < 500 ? e.message + '.' : loadErrorText(e)}`;
+      if (vis.sets.all?.A) ownerSay(text, 'err'); else $('#vis-body').innerHTML = `<div class="rev-empty">${esc(text)}</div>`;     // (older numbers stay on screen)
       return;
     }
   }
@@ -979,27 +1000,27 @@ async function openVisitors() {
 async function loadLiveVisits() {
   const docs = []; let pageToken = '';
   do {
-    const r = await ownerFetch(`${FS_ROOT}/visits?pageSize=300&mask.fieldPaths=v&mask.fieldPaths=s&mask.fieldPaths=t&mask.fieldPaths=nw${pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''}`);
+    const r = await ownerFetch(`${FS_ROOT}/visits?pageSize=300&mask.fieldPaths=v&mask.fieldPaths=s&mask.fieldPaths=t&mask.fieldPaths=nw&mask.fieldPaths=l${pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''}`);
     if (!r.ok) return;
     const j = await r.json();
     docs.push(...(j.documents || []));
     pageToken = j.nextPageToken || '';
   } while (pageToken && docs.length < 3000);
-  const now = Date.now(), who = (d) => d.fields?.v?.stringValue;
+  const now = Date.now(), who = (d) => d.fields?.v?.stringValue, game = (d) => visGameOf(d.fields?.l?.stringValue);
   const mine = docs.filter((d) => who(d) && !vis.excl.has(who(d)));
   const live = {
-    here: new Set(mine.filter((d) => now - Date.parse(d.createTime) < 6 * 60e3).map(who)),
-    pending: new Map(mine.map((d) => [d.fields.s?.stringValue, who(d)])),
+    here: mine.filter((d) => now - Date.parse(d.createTime) < 6 * 60e3).map((d) => [who(d), game(d)]),
+    pending: new Map(mine.map((d) => [d.fields.s?.stringValue, [who(d), game(d)]])),
     // (without the visitors removed since)
-    get now() { return [...this.here].filter((v) => !vis.excl.has(v)).length; },
-    get waiting() { return [...this.pending.values()].filter((v) => !vis.excl.has(v)).length; },
-    visits: {},       // visitId -> [visitor, start, new], for visits not added up yet
+    get now() { return new Set(this.here.filter(([v, g]) => !vis.excl.has(v) && visHere(g)).map(([v]) => v)).size; },
+    get waiting() { return [...this.pending.values()].filter(([v, g]) => !vis.excl.has(v) && visHere(g)).length; },
+    visits: {},       // visitId -> [visitor, start, new, tracker], for visits not added up yet
   };
   for (const d of mine) {
     const f = d.fields, sid = f.s?.stringValue, t = Number(f.t?.integerValue);
     if (!sid || !t) continue;
     const o = live.visits[sid];
-    live.visits[sid] = [who(d), o ? Math.min(o[1], t) : t, !!f.nw?.booleanValue || !!o?.[2]];
+    live.visits[sid] = [who(d), o ? Math.min(o[1], t) : t, !!f.nw?.booleanValue || !!o?.[2], game(d)];
   }
   vis.live = live;
   // Every record read counts towards the database's free daily limit, which the whole site shares. So with N records
@@ -1016,7 +1037,7 @@ function showLiveVisits() {
 // While the window is open, every minute: "on the site now" and today's hours. The count that runs every 30 minutes takes
 // the single visits away and puts them in the totals, so when there's a new version of those they're loaded again too.
 async function refreshVisitors() {
-  if (!$('#dlg-visitors').open || !vis.A || !state.isOwner || document.visibilityState !== 'visible') return;
+  if (!$('#dlg-visitors').open || !vis.sets.all?.A || !state.isOwner || document.visibilityState !== 'visible') return;
   const r = await ownerFetch(`${FS_ROOT}/tracker/analytics?mask.fieldPaths=exclude`);
   if (r.ok && (await r.json()).updateTime !== vis.version) { await loadVisitors(); await loadLiveVisits(); if ($('#dlg-visitors').open) renderVisitors(); return; }
   if (Date.now() < (vis.liveAgain || 0)) return;
@@ -1062,7 +1083,7 @@ function visHourlyHtml(A, typical) {
   } else {
     const start = visDayStart(day), settleDay = visSettleDay(A);
     const all = new Map(Object.entries(A.raw || {}).map(([sid, r]) => [sid, [r[0], r[1], r[4]]]));
-    for (const [sid, r] of Object.entries(vis.live?.visits || {})) if (!all.has(sid) && !vis.excl.has(r[0])) all.set(sid, r);
+    for (const [sid, r] of Object.entries(vis.live?.visits || {})) if (!all.has(sid) && !vis.excl.has(r[0]) && visHere(r[3])) all.set(sid, r);
     const visits = [...all.values()];
     rows = [...Array(24).keys()].map((i) => {
       const hs = start + i * 36e5;            // (a daylight-saving day is off by an hour; good enough here)
@@ -1143,7 +1164,14 @@ function peopleOf(A) {
 const goneSince = (A, day) => Object.entries(A.gone || {}).reduce((sum, [last, g]) => (last < day ? sum : sum.map((n, i) => n + (g[i] || 0))), Array(10).fill(0));
 const howMany = (gone) => gone.slice(0, 5).reduce((a, n) => a + n, 0);
 function renderVisitors() {
-  const A = vis.A, body = $('#vis-body');
+  const A = vis.A, body = $('#vis-body'), all = vis.game === 'all', focusGame = document.activeElement?.closest('#vis-game button')?.dataset.g;
+  const games = `<div class="seg" id="vis-game" role="group" aria-label="Tracker">${VIS_GAMES.map((g) => `<button data-g="${g}" class="${vis.game === g ? 'on' : ''}" aria-pressed="${vis.game === g}">${g === 'all' ? 'Total' : visGameName(g)}</button>`).join('')}</div>`;
+  const focusAgain = () => { if (focusGame) $(`#vis-game [data-g="${focusGame}"]`)?.focus({ preventScroll: true }); };
+  if (!all && !Object.keys(A?.days || {}).length) {
+    $('#vis-bar').innerHTML = games; focusAgain();
+    body.innerHTML = `<div class="rev-empty">No visitors of ${visGameName(vis.game)} counted yet.</div>`;
+    return;
+  }
   if (!A || !Object.keys(A.days || {}).length) {
     body.innerHTML = `<div class="rev-empty">No visitor numbers yet. Counting starts once the <b>visits</b> rule is added in Firebase, and the first totals appear the morning after.</div>`;
     return;
@@ -1189,11 +1217,12 @@ function renderVisitors() {
   const at = $('.vis-recent', body)?.scrollTop || 0;
   const helpOpen = $('.vis-note', body)?.open;
   const focus = document.activeElement?.closest('#vis-range button')?.dataset.r;
-  $('#vis-bar').innerHTML = `<div class="seg" id="vis-range">${[[30, '30 days'], [90, '90 days'], ['all', 'All time']].map(([r, l]) => `<button data-r="${r}" class="${vis.range === r ? 'on' : ''}">${l}</button>`).join('')}</div>
+  $('#vis-bar').innerHTML = `<div class="vis-pick">${games}<div class="seg" id="vis-range">${[[30, '30 days'], [90, '90 days'], ['all', 'All time']].map(([r, l]) => `<button data-r="${r}" class="${vis.range === r ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       <span class="vis-live" id="vis-live">${visLiveHtml()}</span>`;
-  if (focus) $(`#vis-range [data-r="${focus}"]`).focus({ preventScroll: true });
+  if (focus) $(`#vis-range [data-r="${focus}"]`).focus({ preventScroll: true }); focusAgain();
   const people5 = (rows) => `<div class="vis-buckets">${bars(rows)}</div>`;
   body.innerHTML = `
+    ${all ? '' : `<p class="vis-part">Visits that started on a ${visGameName(vis.game)} page. Visits that started on the front page are only in Total.${A.est && (!range0 || A.est[1] >= range0) ? ` ${d(A.est[0])} to ${d(A.est[1])} are partly an estimate, because trackers weren't counted apart yet.` : ''}</p>`}
     ${visGroup('Overview', '', `
       <div class="vis-kpis">
         ${tile('Yesterday', (todayRow?.visitors ?? 0).toLocaleString('en-US'), `visitors · <b class="of-visits">${(todayRow?.visits ?? 0).toLocaleString('en-US')} visits</b>`, 'people')}
@@ -1245,6 +1274,7 @@ const VIS_TABS = { creators: 'Creators', rankings: 'Rankings', uploads: 'Top upl
 const LAND_GAMES = { gt: 'Gorilla Tag', tr: 'Terraria' };
 const landName = (l) => { const [, game, page] = /^(?:(gt|tr) )?(.*)$/.exec(l); return l === 'front page' || !VIS_LAND[page] ? VIS_LAND[l] || l : `${LAND_GAMES[game] || 'Geometry Dash'}: ${VIS_LAND[page]}`; };
 // …and somebody a visitor looked at can be from another tracker: its list is only fetched when such an id turns up
+const visGameName = (g) => LAND_GAMES[g] || landName('creators').split(':')[0];
 const OTHER_TRACKERS = [['/geometry-dash/', 'Geometry Dash'], ['/terraria/', 'Terraria']];
 let visOthers = null;                                         // channel id → { name, at, game }
 async function loadVisOthers() {
@@ -1303,7 +1333,7 @@ function visitRowsHtml(rows) {
 function recentVisitsHtml(A) {
   const rows = vis.recent = [...Object.values(A.raw || {}), ...[...vis.out.values()].flatMap((x) => Object.values(x.raw))].sort((a, b) => b[1] - a[1]), rest = !vis.all && rows.length > VIS_SHOW;
   if (!rows.length) return '';
-  const quick = quickVisitors(A).length;
+  const quick = quickHere().length;
   return `
     <section class="vis-group"><div class="vis-tools"><h3 class="vis-gh">Recent visits</h3>
       ${quick ? `<button class="btn sm" type="button" id="vis-quick" title="They came straight to the site, stayed under 20 seconds and opened nothing. Those are nearly always robots.">Remove ${quick.toLocaleString('en-US')} likely robot${quick === 1 ? '' : 's'}</button>` : ''}
@@ -1802,6 +1832,8 @@ function wireOwner() {
     const gone = e.target.closest('[data-vis-out]'); if (gone) { removeVisitor(gone.dataset.visOut, gone.textContent !== 'Undo'); return; }
     const day = e.target.closest('#vis-days button'), range = e.target.closest('#vis-range button');
     if (day) { vis.day = day.dataset.d === 'typ' ? 'typ' : Number(day.dataset.d); $('#vis-hourly').innerHTML = visHourlyHtml(vis.A, vis.typical); }
+    const game = e.target.closest('#vis-game button');
+    if (game && game.dataset.g !== vis.game) { vis.game = game.dataset.g; vis.all = false; vis.said = null; renderVisitors(); $('#dlg-visitors').scrollTop = 0; }
     if (range) { vis.range = range.dataset.r === 'all' ? 'all' : Number(range.dataset.r); renderVisitors(); }
   });
   setInterval(() => refreshVisitors().catch(() => {}), 60e3);

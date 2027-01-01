@@ -199,6 +199,8 @@ body.is-admin .col-recent { width: var(--w-recent); } body.is-admin .col-g1 { wi
 .vis-b .track { width: auto; height: 10px; }
 .vis-b .track i { background: var(--accent); }
 .vis-b b { text-align: right; font-variant-numeric: tabular-nums; }
+.vis-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.vis-part { margin: 0 0 12px; font-size: 12.5px; color: var(--muted); }
 /* tables: recent visits, most active visitors */
 .vis-tblwrap { overflow-x: auto; }
 .vis-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
