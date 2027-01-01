@@ -193,6 +193,7 @@ document.addEventListener('pointerdown', (e) => { for (const t of chartTips.valu
 // kind 'avg' = an averaged stretch (drawn dashed), 'fix' = a day the nightly job corrected (gold ring);
 // the kinds used are left in box._kinds for chartKeyHtml. opt: { zero, area, unit, label, peak, message }.
 // peak: the point that gets the gold dot. message: shown instead of the graph.
+// A series with bars: true is drawn as one bar a day instead of a line (only with opt.zero; put it first, so the lines are on top).
 // Points below zero are drawn in red when there's one line; in a comparison each line keeps its own colour.
 // label says what the graph shows, for screen readers. With the keyboard, the arrow keys step through the days.
 function drawChart(box, series, fmt, signed = false, opt = {}) {
@@ -235,7 +236,9 @@ function drawChart(box, series, fmt, signed = false, opt = {}) {
   // a stretch is dashed when it's averaged (missed nights) rather than measured night by night
   const kinds = new Set();
   const P = (p) => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`;
+  const barW = Math.max(2, Math.min(14, ((W - L - R) / Math.max(1, span / 864e5)) * 0.6));
   const lines = area + live.map((sr) => {
+    if (sr.bars) return sr.pts.map((p) => `<rect x="${(x(p[0]) - barW / 2).toFixed(1)}" y="${y(p[1]).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0, y(0) - y(p[1])).toFixed(1)}" rx="2" style="fill:${sr.color}"/>`).join('');
     let solid = '', dash = '';
     for (let k = 0; k < sr.pts.length; k++) {
       const p = sr.pts[k], q = sr.pts[k - 1];

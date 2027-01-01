@@ -1087,7 +1087,6 @@ function visHourlyHtml(A, typical) {
   // one path per run of known hours (gaps where there's no record)
   const runs = (key) => { const out = []; let cur = []; rows.forEach((r, i) => { if (r[key] != null) cur.push([x(i), y(r[key])]); else if (cur.length) { out.push(cur); cur = []; } }); if (cur.length) out.push(cur); return out; };
   const line = (pts) => 'M' + pts.map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join('L');
-  const area = (pts) => `${line(pts)}L${pts[pts.length - 1][0].toFixed(1)},${H}L${pts[0][0].toFixed(1)},${H}Z`;
   const firstFut = rows.findIndex((r) => r.fut);
   const futX = firstFut < 0 ? null : (firstFut / 24) * W;
   const hourName = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }), names = [...Array(24).keys()].map((h) => hourName.format(new Date(2000, 0, 1, h))), hl = (h) => names[h];
@@ -1095,11 +1094,11 @@ function visHourlyHtml(A, typical) {
   const svg = `<svg class="vh-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
       ${grid.map((g) => `<line x1="0" x2="${W}" y1="${y(g)}" y2="${y(g)}" class="vh-grid"/>`).join('')}
       ${futX != null ? `<rect x="${futX}" y="0" width="${W - futX}" height="${H}" class="vh-fut"/>` : ''}
-      ${runs('v').map((r) => `<path d="${area(r)}" class="vh-area"/><path d="${line(r)}" class="vh-line v"/>`).join('')}
+      ${rows.map((r, i) => (r.v ? `<rect x="${(x(i) - 13).toFixed(1)}" y="${y(r.v).toFixed(1)}" width="26" height="${(H - y(r.v)).toFixed(1)}" class="vh-bar"/>` : '')).join('')}
       ${hasP ? runs('p').map((r) => `<path d="${line(r)}" class="vh-line p"/>`).join('') : ''}
       ${hasP ? runs('w').map((r) => `<path d="${line(r)}" class="vh-line w"/>`).join('') : ''}
     </svg>`;
-  const dots = rows.map((r, i) => r.v == null ? '' : `<i class="vh-dot${r.now ? ' now' : ''}" style="left:${(x(i) / W) * 100}%;top:${(y(r.v) / H) * 100}%"></i>`).join('');
+  const dots = rows.map((r, i) => r.p == null ? '' : `<i class="vh-dot${r.now ? ' now' : ''}" style="left:${(x(i) / W) * 100}%;top:${(y(r.p) / H) * 100}%"></i>`).join('');
   const cols = rows.map((r, i) => {
     const tip = r.fut ? `${hl(i)}: hasn't happened yet` : r.none ? `${hl(i)}: no record` : `${hl(i)}${r.now ? ' (so far)' : ''}: ${r.v} visit${r.v === 1 ? '' : 's'}${r.p != null ? ` · ${r.p} visitor${r.p === 1 ? '' : 's'} · ${r.w} new` : ''}`;
     return `<span title="${tip}"></span>`;
@@ -1178,7 +1177,7 @@ function renderVisitors() {
   const { from, use } = visitDetailHtml(inRange.map(([, x]) => x), bars);
   const recent = recentVisitsHtml(A);
   const short = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }), d = (x) => short.format(new Date(x + 'T12:00'));
-  const legend = '<i class="dot people"></i>Visitors <i class="dot visits"></i>Visits';
+  const legend = '<span class="vh-leg"><i class="v"></i>Visits<i class="p"></i>Visitors</span>';
   // everybody who has ever been here, day by day: each visitor counts from their first day on (the ones who left the list,
   // see goneSince, from their last)
   const came = {}; for (const p of people) came[p.first] = (came[p.first] || 0) + 1;
@@ -1227,8 +1226,8 @@ function renderVisitors() {
       For anything else, use <b>Remove</b> in Recent visits. Visitors are anonymous ids, no personal data.</p></details>`;
   if (at) $('.vis-recent', body).scrollTop = at;
   drawChart($('#vis-chart'), [
+    { name: 'Visits', color: 'var(--vis-visits)', bars: true, pts: inRange.map(([day, x]) => [dayMs(day), x.visits]) },
     { name: 'Visitors', color: 'var(--vis-people)', pts: inRange.map(([day, x]) => [dayMs(day), x.visitors]) },
-    { name: 'Visits', color: 'var(--vis-visits)', pts: inRange.map(([day, x]) => [dayMs(day), x.visits]) },
   ], fmtN, false, { zero: true });
   drawChart($('#vis-growth'), [{ name: 'Visitors', color: 'var(--vis-people)', pts: growth }], fmtN, false, { zero: true, area: true, unit: 'visitors so far', label: 'Total visitors' });
 }
