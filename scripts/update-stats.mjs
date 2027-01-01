@@ -508,14 +508,14 @@ function avatarHtml(c, pic = true) {
     : `<span class="av-ph">${letter}</span>`;
 }
 const pageLink = (c, names) => (names.has(c.channelId) ? 'c/' + names.get(c.channelId) : ytLink(c) || '#');
-// Places moved in the last 24h, only among creators with a 24h number, so newly added channels don't make everyone else
-// look like they dropped. The site counts among everyone (computeRankDeltas in js/data.js): for the top 100 that's the same.
+// Places moved in the last 24h, counted among everyone, like computeRankDeltas in js/data.js. A creator without a 24h number
+// (new, or read once a week) stands still and gets no arrow, but can be passed.
 function rankMoves(creators) {
-  const had = creators.filter((c) => c.subscribers != null && c.subGrowth1d != null);
+  const had = creators.filter((c) => c.subscribers != null);
   const order = (subs, views) => [...had].sort((a, b) => subs(b) - subs(a) || views(b) - views(a) || a.id - b.id);
   const now = new Map(order((c) => c.subscribers, (c) => c.totalViews || 0).map((c, i) => [c, i]));
-  const before = order((c) => c.subscribers - c.subGrowth1d, (c) => (c.totalViews || 0) - (c.viewGrowth1d || 0));
-  return new Map(before.map((c, i) => [c, i - now.get(c)]));
+  const before = order((c) => c.subscribers - (c.subGrowth1d || 0), (c) => (c.totalViews || 0) - (c.viewGrowth1d || 0));
+  return new Map(before.map((c, i) => [c, c.subGrowth1d == null ? 0 : i - now.get(c)]));
 }
 function staticRow(c, rank, move, names) {
   const lang = (c.language || 'English').trim().toLowerCase();
@@ -697,6 +697,8 @@ async function main() {
   const today = pacificDay(now);
   let changes = [];
   let updated = 0, unchanged = 0, migrated = 0;
+  let emptyLists = 0;
+  const again = !!prev.updatedAt && pacificDay(prev.updatedAt) === today;      // a second run on the same day
   const failed = [], forgotten = [], forgetIds = new Set();
   // Numbers that couldn't be read again for 30 days are deleted: the stats, the picture, the profile and the history.
   const forget = (e) => {
@@ -716,8 +718,9 @@ async function main() {
       // exists. Shown as unavailable on the site after 2 nights in a row, so a one-off hiccup doesn't count.
       if (e.id || e.handle) {
         st.goneSince = st.goneSince || today;
-        st.goneChecks = (st.goneChecks || 0) + 1;
-        if (st.goneChecks === 2) changes.push({ day: today, channelId: e.id || '', kind: 'gone', from: '', to: '', name: c.name, url: c.url });
+        const more = !again || !st.goneChecks;      // (nights, not runs)
+        if (more) st.goneChecks = (st.goneChecks || 0) + 1;
+        if (more && st.goneChecks === 2) changes.push({ day: today, channelId: e.id || '', kind: 'gone', from: '', to: '', name: c.name, url: c.url });
       }
       continue;
     }
@@ -741,6 +744,9 @@ async function main() {
     if (s.videoCount != null) st.videoCount = s.videoCount;
     const av = s.avatar || c.avatar || avatars[e.id] || '';
     if (av && e.id) avatars[e.id] = packAvatar(av);
+    // Now and then YouTube gives an empty list of uploads for one night although the channel has videos. Like a list that couldn't be
+    // read: the last ones stay, for 3 nights at most, or one reading of a channel that's read once a week (then the videos really are hidden).
+    if (s.recent && !s.recent.listed.length && s.videoCount > 0 && st.lastUploadAt && (!st.uploadsFrom || now - st.uploadsFrom < 3.5 * 864e5)) { s.recent = null; emptyLists++; }
     if (s.recent) {
       const { weekIds, uploadDays, uploadsKnownSince, medianIds, lastIds, listed, complete, ...r } = s.recent;
       e.uploadDays = new Set(uploadDays); e.uploadsKnownSince = uploadsKnownSince; e.medianIds = medianIds; e.lastIds = lastIds;
@@ -757,6 +763,7 @@ async function main() {
       f.name = strVal(s.title);
     }
   }
+  if (emptyLists) console.log(`::warning::YouTube gave an empty list of uploads for ${emptyLists} channels that do have videos: last night's upload numbers stay`);
   console.log(`Stats changed for ${updated}, unchanged ${unchanged}, not found ${failed.length}`);
   if (failed.length) console.log('Not found:', failed.join(', '));
   const hiding = entries.filter((e) => stats[e.id]?.hiddenSubs);
@@ -772,7 +779,7 @@ async function main() {
   //     be read, last night's highlights stay instead of a list with most of it missing.
   let vids = null, weekIds = [];
   try {
-    if (recentFailed > statIds.length * 0.1) throw new Error(`the uploads of ${recentFailed} of ${statIds.length} channels couldn't be read`);
+    if (recentFailed + emptyLists > statIds.length * 0.1) throw new Error(`the uploads of ${recentFailed + emptyLists} of ${statIds.length} channels couldn't be read`);
     weekIds = entries.flatMap((e) => e.weekIds || []);
     const asked = new Set([...weekIds, ...entries.flatMap((e) => e.medianIds || [])]);
     vids = await videoDetails([...asked]);
@@ -1023,9 +1030,10 @@ async function main() {
 
   // automatic changes log (last 30 days) — the site shows it to the owner
   const CHANGES_PATH = path.join(dir, 'auto-changes.json');
+  const earlier = readJson(CHANGES_PATH, {}).changes || [];      // (also what an earlier run today changed)
   const writeChanges = () => {
-    const log = readJson(CHANGES_PATH, { changes: [] });
-    log.changes = [...changes, ...(log.changes || []).filter((x) => x.day !== today)].filter((x) => x.day >= shiftDay(today, 30));
+    const log = {}, key = (x) => [x.kind, x.channelId, x.from, x.to].join('\n'), mine = new Set(changes.map(key));
+    log.changes = [...changes, ...earlier.filter((x) => x.day !== today || !mine.has(key(x)))].filter((x) => x.day >= shiftDay(today, 30));
     writeJson(CHANGES_PATH, log);
   };
   writeChanges();

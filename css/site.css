@@ -117,6 +117,8 @@ svg { flex-shrink: 0; }
 .skip { position: absolute; left: 12px; top: 8px; z-index: 90; padding: 10px 16px; border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-ink); font-weight: 700; text-decoration: none; }
 .skip:not(:focus) { opacity: 0; pointer-events: none; }
 #h-list { scroll-margin-top: calc(var(--hdr-h) + var(--tb-h) + 12px); }
+/* going back with Shift+Tab: what gets the focus comes out from under the pinned header (rows have their own rule, and what's pinned itself needs none) */
+:where(main, footer) :where(a, button, input, select, [tabindex]):where(:not(.toolbar *, .tbl thead *)) { scroll-margin-top: calc(var(--hdr-h) + 12px); }
 ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 10px; border: 3px solid var(--bg); }
@@ -142,7 +144,7 @@ body.is-admin .public-only { display: none !important; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 /* Windows' high-contrast mode drops background colours: what's switched on gets an outline instead */
 @media (forced-colors: active) {
-  .seg .on, .win-pick .on, .rk-tabs .on, .tabs .on, .msel-opt.on .box { outline: 2px solid Highlight; outline-offset: -2px; }
+  .seg .on, .win-pick .on, .rk-tabs .on, .tabs .on, .msel-opt.on .box, .cmp-sugg .on { outline: 2px solid Highlight; outline-offset: -2px; }
   .msel-opt:not(.on) .box svg { visibility: hidden; }
   /* these are nothing but their colour: which line in Compare is whose, how far along, how active */
   .cmp-chip > i, .cmp-table th i, .chart .tip i, .wk i, .meter, .meter i, .ms-bar-track, .ms-bar-track i, .sync-dot, .status i { forced-color-adjust: none; }
@@ -212,10 +214,11 @@ body.is-admin .public-only { display: none !important; }
 @media (max-width: 700px) {
   /* phones: the brand row scrolls away, the tabs stay pinned */
   .hdr { top: calc(-1 * var(--hdr-top-h, 0px)); }
+  .hdr:has(.wrap :focus-visible) { top: 0; }  /* (the keyboard on one of its buttons: the row comes back) */
   .hdr .wrap { flex-wrap: wrap; height: auto; padding-top: 10px; padding-bottom: 10px; row-gap: 10px; }
   .brand { flex: 1 1 100%; }
-  .hdr-actions { margin-left: 0; width: 100%; }
-  .hdr-actions .btn { height: 40px; } .hdr-actions .btn.icon { width: 40px; }
+  .hdr-actions { margin-left: 0; width: 100%; flex-wrap: wrap; gap: 8px; }  /* (a second line rather than buttons too narrow to hit) */
+  .hdr-actions .btn { height: 40px; flex-shrink: 0; } .hdr-actions .btn.icon { width: 40px; }
   #legend-btn { margin-left: auto; }  /* what the page is about on the left, its settings on the right */
 }
 @media (max-width: 560px) {
@@ -225,6 +228,7 @@ body.is-admin .public-only { display: none !important; }
   #suggest-btn .btn-txt { display: none; }
   #suggest-btn { width: 40px; padding: 0; }
 }
+@media (max-width: 380px) { .other-game { width: 40px; padding: 0; } .og-s { display: none; } }  /* (the picture says it, and the label is in aria-label) */
 /* narrow windows with a mouse: one row, as long as everything fits (phones keep two) */
 @media (min-width: 480px) and (max-width: 700px) and (hover: hover) and (pointer: fine) {
   .hdr .wrap { flex-wrap: nowrap; }
@@ -260,6 +264,7 @@ body.is-admin .public-only { display: none !important; }
 .fav-dot::after { content: ''; position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
 @media (forced-colors: active) { .fav-dot::after { background: Highlight; } }
 @media (max-width: 860px) { .tabs-in { padding: 0 4px; } }
+@media (min-width: 561px) and (max-width: 740px) { .tabs a { padding: 0 10px; } .tabs .tab-ico { display: none; } }  /* (a computer at 200 % zoom: all six tabs in sight) */
 @media (max-width: 560px) {
   .tabs-in { padding: 0 6px; height: 46px; gap: 0; }
   .tabs a { padding: 0 8px; font-size: 13.5px; gap: 6px; }
@@ -584,6 +589,9 @@ button.kpi.on { border-color: color-mix(in srgb, var(--green) 60%, transparent);
   #clear-btn { width: 30px; padding: 0; font-size: 0; }  /* just the ✕ (its words are still there for screen readers) */
   #clear-btn::before { content: '✕'; font-size: 13px; }
 }
+/* the shortcut isn't shown there, so its room is for the text. In the smallest box only a few letters fit: it opens over the filters while you type */
+@media (min-width: 1100px) and (max-width: 1240px) { .search input { padding-right: 12px; } }
+@media (min-width: 1100px) and (max-width: 1180px) { .search:focus-within input { position: relative; z-index: 6; width: 240px; box-shadow: var(--shadow-lg); } .search:focus-within svg { z-index: 7; } }
 /* 1024–1099: no room for a box, so an icon that opens over the toolbar and stays open while there's text in it */
 @media (min-width: 1024px) and (max-width: 1099px) {
   .count { min-width: 0; }
@@ -623,7 +631,7 @@ button.kpi.on { border-color: color-mix(in srgb, var(--green) 60%, transparent);
   .filters {
     display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 16px 8px; scroll-margin-top: calc(var(--hdr-h) - var(--hdr-top-h, 0px));
   }
-  .filters .sort-pick { order: -2; flex: 1; }
+  .filters .sort-pick { order: -2; flex: 1; min-width: 0; }
   .filters .sort-pick .select { flex: 1; min-width: 0; }
   #filters-btn { order: -1; }
   #filters-btn.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
@@ -911,6 +919,7 @@ body:not([data-view="favourites"]) #fav-news { display: none; }
 .ytb { flex: none; display: inline-block; padding: 10px 0; }
 .ytb img { display: block; }
 :root[data-theme="light"] .ytb img { filter: invert(.843); }
+.foot, .foot * { overflow-anchor: none; }  /* rows added above it never push the page on and on to the end */
 .foot:focus { outline: none; }  /* (it only has the focus until the next Tab, see the skip links) */
 .foot > .ytb { margin-right: calc(100% - 195px); }
 .foot-lists { flex: 1 0 100%; display: flex; gap: 8px 24px; flex-wrap: wrap; }
@@ -1347,6 +1356,8 @@ a.up-title:hover { color: var(--accent); }
   /* the pinned title stays short: handle and join date on one line */
   .cr-sub { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; font-size: 11.5px; gap: 8px; }
   .cr-sub span:nth-child(3) { display: none; }
+  .cr-sub span:first-child:not(:last-child) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }  /* a long @name gives way, not the date */
+  .cr-sub span:nth-child(2) { flex: none; }
   @media (max-width: 340px) { .cr-sub { flex-wrap: wrap; row-gap: 1px; } .cr-growth .gs { font-size: 9.5px; } }
 }
 @media (max-width: 560px) {

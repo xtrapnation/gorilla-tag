@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TOP_LIST, SPANISH_LIST, WATCH_LIST, RUSSIAN_LIST, GILLA_LIST, STOPPED_LIST, SMALL_LIST, isSpanish, isRussian, available, SOURCE, ytLogo } from './lists.mjs';
+import { TOP_LIST, SPANISH_LIST, WATCH_LIST, RUSSIAN_LIST, GILLA_LIST, STOPPED_LIST, SMALL_LIST, isSpanish, isRussian, available, SOURCE, ytLogo, otherGames } from './lists.mjs';
 
 export const SITE_URL = 'https://channelranks.com/gorilla-tag/';
 export const CHANNEL_ID = /^UC[\w-]{22}$/;
@@ -59,10 +59,11 @@ export const rankCreators = (creators) => creators.filter((c) => c.subscribers !
 // It becomes a file name (c/<name>.html) and goes into links and the sitemap, so only a real channel id
 // (UC + 22 characters) is accepted there, never a hand-typed value that could contain "/", "..", quotes or "&".
 // Dots at the end are left out: chat apps take them for the end of a sentence, and the link would lead nowhere.
+// Names that Windows keeps for devices (con, aux, com1…) can't be files there, and `git pull` would stop: those get the id as well.
 export function pageSlug(c) {
   const m = /youtube\.com\/@([^/?#\s]+)/i.exec(c.url || '');
   let h = ''; try { h = m ? decodeURIComponent(m[1]).toLowerCase().replace(/\.+$/, '') : ''; } catch { h = ''; }
-  return /^[a-z0-9][a-z0-9._-]{0,59}$/.test(h) ? h : CHANNEL_ID.test(c.channelId || '') ? c.channelId : null;
+  return /^(?!(con|prn|aux|nul|com\d|lpt\d)(\.|$))[a-z0-9][a-z0-9._-]{0,59}$/.test(h) ? h : CHANNEL_ID.test(c.channelId || '') ? c.channelId : null;
 }
 // Every page's real name: Map of channel id → name. When two creators' links have the same handle, the bigger one
 // gets it and the other is named after its channel id ("index" is the list of all creators, so nobody gets that).
@@ -295,7 +296,7 @@ ${cards}
 </dl>
 ${isEmpty(c) ? '' : graph(p.history, `../#c=${esc(c.channelId)}`)}<p class="btns"><a class="btn p" href="../#c=${esc(c.channelId)}">See graphs &amp; compare<span aria-hidden="true"> →</span></a>${gone ? '' : `<a class="btn" href="${esc(yt)}">Open on YouTube</a>`}</p>
 ${growth}${videos}${similar}${others}<a class="more" href="./">All ${all} creators<span aria-hidden="true"> →</span></a>
-<footer>${ytLogo('../')}${SOURCE.en} Growth and averages are worked out here from YouTube's numbers. YouTube rounds subscriber counts, so small changes can take a few days to show. ${COUNTED} Another game: <a href="/geometry-dash/">Geometry Dash YouTubers</a>.</footer>
+<footer>${ytLogo('../')}${SOURCE.en} Growth and averages are worked out here from YouTube's numbers. YouTube rounds subscriber counts, so small changes can take a few days to show. ${COUNTED} ${otherGames()}</footer>
 </main></body></html>
 `;
 }
@@ -327,15 +328,15 @@ ${starts.map((i) => `<section aria-labelledby="r${i + 1}"><h2 id="r${i + 1}">${f
 <ol start="${i + 1}">
 ${ranked.slice(i, i + size).map((c, k) => row(c, i + k + 1)).join('\n')}
 </ol></section>`).join('\n')}
-<footer>${ytLogo('../')}${SOURCE.en} YouTube rounds subscriber counts. ${COUNTED} Another game: <a href="/geometry-dash/">Geometry Dash YouTubers</a>.</footer>
+<footer>${ytLogo('../')}${SOURCE.en} YouTube rounds subscriber counts. ${COUNTED} ${otherGames()}</footer>
 </main></body></html>
 `;
 }
 
 // The old address of a creator who has another @handle now: leads to the new page, and passes on where a visitor came
-// from (?ref=, see js/visits.js). data-id says whose it was, so the next nights know where it has to lead.
+// from (?ref=, see js/visits.js). Not noindex: Google may not run a page's script then, and never see where it leads. data-id says whose it was, so the next nights know where it has to lead.
 const movedPage = (id, name) => `<!DOCTYPE html>
-<html lang="en" data-id="${id}"><head><meta charset="utf-8"><title>Moved</title><meta name="robots" content="noindex">
+<html lang="en" data-id="${id}"><head><meta charset="utf-8"><title>Moved</title><link rel="canonical" href="${SITE_URL}c/${name}">
 <script>var q=location.search,h='';try{h=new URL(document.referrer).hostname}catch(e){}
 if(h&&h!==location.hostname&&!/[?&](ref|utm_source)=/.test(q))q+=(q?'&':'?')+'ref='+encodeURIComponent(h.replace(/^www\\./,'').slice(0,40));
 location.replace('${name}'+q+location.hash)</script>
@@ -374,7 +375,7 @@ export function writeCreatorPages(dir, creators, profiles = new Map()) {
     const k = from.findIndex((n) => place.get(n) > i), start = Math.max(0, Math.min((k < 0 ? from.length : k) - 3, from.length - 6));
     const near = from.slice(start, start + 6).map((n) => ({ name: names.get(n.channelId), title: n.name || plain(n), subscribers: n.subscribers }));
     const html = creatorPage({ c, name, rank: i + 1, total: ranked.length, near, alike, profile: profiles.get(c.channelId), twin: called.get(plainName(c)) > 1, lists });
-    out.push({ path: 'c/' + name, changed: write(name, html), hide: isEmpty(c) });
+    out.push({ path: 'c/' + name, changed: write(name, html), hide: isEmpty(c), read: c.fetchedAt });
   });
   // A page nobody has any more: when its creator only got another handle it leads to the new page, otherwise it goes
   let removed = 0;
@@ -387,12 +388,14 @@ export function writeCreatorPages(dir, creators, profiles = new Map()) {
   return out;
 }
 
-// The sitemap: [{ path, changed, hide }]. The date says when a page last changed. One that didn't keeps the date it had,
-// so search engines can rely on it. Without the creator pages (something went wrong) yesterday's is the better one.
+// The sitemap: [{ path, changed, hide, read }]. The date says when a page last changed. One that didn't keeps the date it had,
+// so search engines can rely on it. A creator's page changes every night (ranks, the total), also when the channel is only
+// read once a week: it gets the day of its numbers (read), like on the page itself, but never an earlier one than it had. Without the creator pages (something went wrong) yesterday's is the better one.
 export function writeSitemap(file, pages, day = new Date().toISOString().slice(0, 10)) {
   if (!pages.some((p) => p.path === 'c/')) { console.log('::warning::The sitemap was left as it was: the creator pages could not be made'); return; }
   const before = new Map([...(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '').matchAll(/<loc>([^<]+)<\/loc>\s*<lastmod>([^<]+)</g)].map((m) => [m[1], m[2]]));
-  const urls = pages.filter((p) => !p.hide).map(({ path: p, changed }) => { const url = SITE_URL + p, at = changed ? day : before.get(url); return `  <url><loc>${url}</loc>${at ? `<lastmod>${at}</lastmod>` : ''}</url>`; });
+  const dated = (read, old = '') => { const at = read ? new Date(read).toISOString().slice(0, 10) : day; return at > day ? day : at < old ? old : at; };
+  const urls = pages.filter((p) => !p.hide).map(({ path: p, changed, read }) => { const url = SITE_URL + p, at = changed ? dated(read, before.get(url)) : before.get(url); return `  <url><loc>${url}</loc>${at ? `<lastmod>${at}</lastmod>` : ''}</url>`; });
   fs.writeFileSync(file, `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`);
 }
 

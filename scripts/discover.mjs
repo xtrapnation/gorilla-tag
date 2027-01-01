@@ -33,6 +33,11 @@ const HANDLED = process.env.HANDLED_PATH || '';
 const DRY_RUN = process.env.DRY_RUN === '1';
 const MIN_SUBS = 1000;
 const MAX_CHECKS = 220;          // channels checked per run (2 quota units each)
+// Anyone can send suggestions, as many as they like and with any name. Oldest first, and a night takes no more than this; the rest waits.
+const MAX_READ = 1500;           // suggestions read from the database
+const MAX_LOOKUPS = 60;          // addresses looked up on YouTube (1 or 2 units each)
+const MAX_SUGGESTED = 40;        // suggested channels checked (8 units each)
+const MAX_UNKNOWN = 100;         // entries without a channel in the review list, which is public. They leave it after 30 days
 const MAX_LABELS = 60;           // channels whose Shorts / Longform label is compared with all their videos per run (6 units each)
 const DAY = 864e5;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -127,8 +132,9 @@ const aboutAnother = (title) => { const says = title.replace(/#[^\s#]+/g, ' '); 
 // "gtag" is also what Google calls its own tag for websites
 const GOOGLES_TAG = /tag ?manager|google ?(analytics|ads|tag)|gtag\.js/i;
 const LANG_NAMES = { en: 'English', es: 'Spanish', pt: 'Portuguese', fr: 'French', de: 'German', it: 'Italian', pl: 'Polish', ru: 'Russian', uk: 'Ukrainian', ko: 'Korean', ja: 'Japanese', vi: 'Vietnamese', id: 'Indonesian', tr: 'Turkish', nl: 'Dutch', cs: 'Czech', th: 'Thai', ar: 'Arabic', zh: 'Chinese', fil: 'Filipino', tl: 'Filipino', hi: 'Hindi', ro: 'Romanian', hu: 'Hungarian', fi: 'Finnish', iw: 'Hebrew', he: 'Hebrew', no: 'Norwegian', nb: 'Norwegian', nn: 'Norwegian' };
-// any other two-letter code by its English name ('sv' = Swedish)
-const langName = (code) => LANG_NAMES[code] || (/^[a-z]{2}$/.test(code) && new Intl.DisplayNames('en', { type: 'language' }).of(code)) || code;
+// any other two-letter code by its English name ('sv' = Swedish). The rest is '', no answer: 'zxx' (no language), and rare ones like
+// 'vro' (Võro), which so far was a wrong setting on an Arabic channel. Then the titles decide.
+const langName = (code) => LANG_NAMES[code] || (/^[a-z]{2}$/.test(code) && new Intl.DisplayNames('en', { type: 'language', fallback: 'none' }).of(code)) || '';
 function titleLang(texts) {
   const s = texts.join(' \n ');
   const scripts = { ru: (s.match(/[а-яё]/gi) || []).length, ko: (s.match(/[가-힯]/g) || []).length, ja: (s.match(/[぀-ヿ]/g) || []).length, zh: (s.match(/[一-鿿]/g) || []).length, th: (s.match(/[฀-๿]/g) || []).length, ar: (s.match(/[؀-ۿ]/g) || []).length };
@@ -185,7 +191,7 @@ export async function checkChannel(ch, now, pages = 1) {
   const type = gdW ? (shortsW / gdW > 0.5 ? 'shorts' : 'regular') : (vids.filter((v) => v.short).length > vids.length / 2 ? 'shorts' : 'regular');
   // language: what the creator set as the audio language, else the titles, else English
   const votes = {};
-  for (const v of vids) if (v.lang && v.lang !== 'zxx' && v.lang !== 'und') votes[v.lang] = (votes[v.lang] || 0) + 1;
+  for (const v of vids) if (langName(v.lang)) votes[v.lang] = (votes[v.lang] || 0) + 1;
   const nVotes = Object.values(votes).reduce((a, b) => a + b, 0);
   const [aTop, aN] = Object.entries(votes).sort((a, b) => b[1] - a[1])[0] || [null, 0];
   let lang = 'en';
@@ -297,30 +303,49 @@ async function main() {
     dealtWith(s);
   };
   const NOT_FOUND = "couldn't find this channel on YouTube";
-  let sugg = { documents: [] };
-  if (sa) sugg = await (await fetch(`${SUGGESTIONS}?pageSize=300`, { headers: auth })).json();
-  for (const d of sugg.documents || []) {
+  const sugg = [];
+  for (let token = ''; sa && token != null && sugg.length < MAX_READ;) {
+    const j = await (await fetch(`${SUGGESTIONS}?pageSize=300${token && '&pageToken=' + encodeURIComponent(token)}`, { headers: auth })).json();
+    sugg.push(...(j.documents || [])); token = j.nextPageToken || null;
+  }
+  sugg.sort((a, b) => Date.parse(a.createTime) - Date.parse(b.createTime));
+  // YouTube's units for today are used up: nothing more is asked, but what was done until then is saved
+  let out = null; const usedUp = (e) => { if (!e.fatal) return false; out = e; return true; };
+  const asked = new Map();        // address → channel id or null: the same one sent twice is looked up once
+  for (const d of sugg) {
     // anyone can send one, so only the two texts the site's form has are taken from it
     const text = (k, max) => { const v = d.fields?.[k]?.stringValue; return typeof v === 'string' ? v.trim().slice(0, max) : ''; };
     const s = { url: text('url', 200), note: text('note', 300), name: d.name, at: d.createTime };
     if (!s.url) { done.push(s.name); continue; }          // not from the form: nothing to check
     open.set(s.name, s);
     let id = null;
-    try { id = await channelFromUrl(s.url); } catch (e) { if (e.fatal) throw e; continue; }
+    if (asked.has(s.url)) id = asked.get(s.url);
+    else {
+      if (out || asked.size >= MAX_LOOKUPS) continue;
+      asked.set(s.url, undefined);
+      try { id = await channelFromUrl(s.url); asked.set(s.url, id); } catch (e) { usedUp(e); continue; }
+    }
+    if (id === undefined) continue;                       // YouTube didn't answer the first time
     if (!id) { cantAdd(s, NOT_FOUND); continue; }
     if (tracked.has(id) || dismissed.has(id)) { dealtWith(s); continue; }
     const had = toCheck.get(id) || keep.get(id), old = OLD_LINK.exec(s.url);
     const note = [s.note, old && `suggested as youtube.com/c/${old[1]}`].filter(Boolean).join(' · ');
+    const waits = keep.get(id);
+    if (waits?.channelId && now - Date.parse(waits.checkedAt) < 7 * DAY) { Object.assign(waits, { source: 'visitor', note: note || waits.note }); dealtWith(s); continue; }      // in the review list already, and checked not long ago
+    if (!toCheck.has(id) && toCheck.size >= MAX_SUGGESTED) continue;
     toCheck.set(id, { source: 'visitor', note: note || had?.note || '', foundAt: had?.foundAt || s.at, from: [...(had?.from || []), s] });
   }
-  console.log(`Visitor suggestions: ${open.size + done.length}`);
+  console.log(`Visitor suggestions: ${sugg.length}`);
 
   // 2. weekly YouTube search (also re-checks the channels still waiting for review)
   const lastSearch = Date.parse(prev.lastSearchAt || 0) || 0;
   let doSearch = process.env.SEARCH === '1' || now - lastSearch > 6.5 * DAY;
+  if (out) doSearch = false;
   if (doSearch) {
     use = 'found';
     const after = new Date(now - 7 * DAY).toISOString();
+    // the ones waiting in Review first: one that the search finds too keeps its note, and stays a visitor's suggestion
+    for (const [key, c] of keep) if (c.channelId && !toCheck.has(c.channelId)) toCheck.set(c.channelId, { source: c.source, note: c.note, foundAt: c.foundAt });
     for (const [q, lang] of SEARCHES) {
       try {
         const j = await yt(`search?part=snippet&type=video&maxResults=50&order=viewCount&publishedAfter=${after}&q=${encodeURIComponent(q)}${lang ? '&relevanceLanguage=' + lang : ''}`);
@@ -335,20 +360,21 @@ async function main() {
       }
       await sleep(200);
     }
-    for (const [key, c] of keep) if (c.channelId && !toCheck.has(c.channelId)) toCheck.set(c.channelId, { source: c.source, note: c.note, foundAt: c.foundAt });
     console.log(`Search found ${toCheck.size} channels to look at`);
   }
 
   // 3. channel stats, then a closer look at the ones big enough
   const idList = [...toCheck.keys()];
-  const info = new Map();
-  for (let i = 0; i < idList.length; i += 50) {
-    const j = await yt(`channels?part=snippet,statistics&id=${idList.slice(i, i + 50).join(',')}&maxResults=50`);
+  const info = new Map(), answered = new Set();
+  for (let i = 0; i < idList.length && !out; i += 50) {
+    const ids = idList.slice(i, i + 50); let j;
+    try { j = await yt(`channels?part=snippet,statistics&id=${ids.join(',')}&maxResults=50`); } catch (e) { if (usedUp(e)) break; throw e; }
+    for (const id of ids) answered.add(id);
     for (const it of j.items || []) info.set(it.id, it);
     await sleep(120);
   }
   for (const [id, { from = [] }] of toCheck) {          // suggested, but there's nothing to check
-    const it = info.get(id);
+    const it = info.get(id); if (!answered.has(id)) continue;
     for (const s of from) {
       if (!it) cantAdd(s, NOT_FOUND);
       else if (it.statistics?.hiddenSubscriberCount) cantAdd(s, `"${it.snippet?.title || 'this channel'}" hides its subscriber count, so it can't be ranked`, id, `https://www.youtube.com/channel/${id}`);
@@ -365,15 +391,17 @@ async function main() {
     .slice(0, MAX_CHECKS);
   let added = 0, rejected = 0;
   for (const { id, it, meta } of queue) {
+    if (out) break;
     const ch = { id, title: it.snippet?.title || '', handle: it.snippet?.customUrl || '', description: it.snippet?.description || '' };
     let r; use = meta.source === 'visitor' ? 'suggested' : 'found';
-    try { r = await checkChannel(ch, now); } catch (e) { if (e.fatal) throw e; continue; }
-    for (const s of meta.from || []) { keep.delete(urlKey(s)); dealtWith(s); }
+    try { r = await checkChannel(ch, now); } catch (e) { usedUp(e); continue; }
     const subs = parseInt(it.statistics?.subscriberCount) || 0;
     const gd = looksGD(r);
     if (!gd && meta.source !== 'visitor') { keep.delete(id); rejected++; continue; }
     // Shorts or Longform: by the whole channel, uploads and views counting the same. If that can't be read, by the last 50 uploads.
-    const share = await shortsShare(id).catch((e) => { if (e.fatal) throw e; return null; });
+    const share = await shortsShare(id).catch((e) => { usedUp(e); return null; });
+    if (out) break;
+    for (const s of meta.from || []) { keep.delete(urlKey(s)); dealtWith(s); }
     if (share) r.type = share.uploads + share.views > 1 ? 'shorts' : 'regular';
     const handle = ch.handle && ch.handle.startsWith('@') ? ch.handle : ch.handle ? '@' + ch.handle : '';
     keep.set(id, {
@@ -389,12 +417,16 @@ async function main() {
   }
   console.log(`Checked ${added + rejected}: ${added} waiting for review, ${rejected} not GTag enough. ~${units} quota units.`);
 
+  if (out) doSearch = false;                            // what the search found wasn't all looked at: it gets another try tomorrow
   for (const s of [...open.values()]) if (now - Date.parse(s.at) > 14 * DAY) cantAdd(s, "couldn't be checked for 14 days");
   if (open.size) console.log(`${open.size} suggestions couldn't be checked tonight and stay for the next night`);
 
   // (YouTube's numbers aren't kept for more than 30 days: one that couldn't be checked again for that long leaves the list)
   const fresh = (x) => !x.checkedAt || now - Date.parse(x.checkedAt) < 30 * DAY;
-  const candidates = [...keep.values()].filter((c) => !tracked.has(c.channelId || c.key) && fresh(c)).sort((a, b) => (b.subs || 0) - (a.subs || 0));
+  let unknown = 0;                 // (the ones that waited before come first in `keep`, so new ones can't push them out)
+  const room = (c) => c.channelId || (!(now - Date.parse(c.foundAt) > 30 * DAY) && ++unknown <= MAX_UNKNOWN);
+  const candidates = [...keep.values()].filter((c) => !tracked.has(c.channelId || c.key) && fresh(c) && room(c)).sort((a, b) => (b.subs || 0) - (a.subs || 0));
+  if (unknown > MAX_UNKNOWN) console.log(`${unknown - MAX_UNKNOWN} suggestions without a channel left out: there are ${MAX_UNKNOWN} in the review list already`);
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   fs.writeFileSync(OUT, JSON.stringify({ updatedAt: new Date(now).toISOString(), lastSearchAt: doSearch ? new Date(now).toISOString() : prev.lastSearchAt || null, candidates }) + '\n');
   console.log(`Wrote ${candidates.length} candidates to ${OUT}`);
@@ -410,9 +442,10 @@ async function main() {
   const flagged = new Map((driftPrev.flagged || []).filter((x) => tracked.has(x.channelId) && !dismissed.has('drift:' + x.channelId)).map((x) => [x.channelId, x]));
   let driftChecked = 0; use = 'recheck';
   for (const c of todays) {
+    if (out) break;
     let r;
     try { r = await checkChannel({ id: c.channelId, title: c.name || '', handle: (/@([^/?#]+)/.exec(c.url || '') || [])[1] || '', description: '' }, now); }
-    catch (e) { if (e.fatal) throw e; continue; }
+    catch (e) { usedUp(e); continue; }
     driftChecked++;
     flagged.delete(c.channelId);
     if (dismissed.has('drift:' + c.channelId) || !r.videos || r.videos < 10) continue;
@@ -429,7 +462,7 @@ async function main() {
   // again after 28 days. "Keep" adds type:<channelId>. The label itself is only changed by the owner.
   const looked = new Map((driftPrev.looked || []).filter((x) => now - Date.parse(x.at) < 30 * DAY).map((x) => [x.channelId, x]));
   const maybe = creators.filter((c) => c.channelId && !dismissed.has('type:' + c.channelId)).map(otherType).filter(Boolean);
-  let asks = MAX_LABELS;
+  let asks = out ? 0 : MAX_LABELS;
   for (const { channelId } of maybe) {
     if (now - Date.parse(looked.get(channelId)?.at || 0) < 28 * DAY || asks <= 0) continue;
     asks--;
@@ -441,15 +474,15 @@ async function main() {
   console.log(`Marked inactive, but making GTag again: ${back.length}. Shorts / Longform labels that look wrong: ${types.length} (${maybe.length} by their newest videos, ${maybe.length - seen.length} of those not checked yet)`);
   console.log(`Drift check: ${driftChecked} tracked channels rechecked, ${flagged.size} flagged as maybe not GTag any more`);
 
-  // Who was looked at for the first list of a new tracker (scripts/import.mjs): after 30 days only that and the answer, no numbers
+  // Who was looked at for the first list of a new tracker (scripts/import.mjs): before the 30 days are over only that and the answer, no numbers (the oldest rows can be a few days older than "at")
   try {
     const file = path.join(path.dirname(OUT), 'import-report.json'), r = JSON.parse(fs.readFileSync(file, 'utf8')), at = ['id', 'name', 'result'].map((k) => r.columns.indexOf(k));
-    if (r.columns.length > 3 && now - Date.parse(r.at) > 29 * DAY) fs.writeFileSync(file, JSON.stringify({ ...r, columns: at.map((i) => r.columns[i]), rows: r.rows.map((x) => at.map((i) => x[i])) }) + '\n');
+    if (r.columns.length > 3 && now - Date.parse(r.at) > 26 * DAY) fs.writeFileSync(file, JSON.stringify({ ...r, columns: at.map((i) => r.columns[i]), rows: r.rows.map((x) => at.map((i) => x[i])) }) + '\n');
   } catch { /* this tracker has none */ }
 
   // 4. processed suggestions are now in the candidates file → remove them from Firestore
-  if (DRY_RUN) return;
-  if (HANDLED) fs.writeFileSync(HANDLED, JSON.stringify(done)); else await clear(done, auth);
+  if (!DRY_RUN) { if (HANDLED) fs.writeFileSync(HANDLED, JSON.stringify(done)); else await clear(done, auth); }
+  if (out) throw out;              // (everything is saved, but the owner should know: the workflow says so)
 }
 
 // Only suggestions, and with the name in the request's body: in an address, some characters would make it point somewhere else

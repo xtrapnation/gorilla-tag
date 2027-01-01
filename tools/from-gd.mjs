@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), FROM = path.resolve(process.argv[2] || path.join(HERE, '../gd-tracker-repo'));
-const VERSION = '1.2.0';           // the ?v= behind the site's own files: raise it with every change to css/ or js/
+const VERSION = '1.2.1';           // the ?v= behind the site's own files: raise it with every change to css/ or js/
 const read = (f) => fs.readFileSync(path.join(FROM, f), 'utf8').replace(/\r\n/g, '\n');
 const mine = (f) => { try { return fs.readFileSync(path.join(HERE, f), 'utf8').replace(/\r\n/g, '\n'); } catch { return ''; } };
 
@@ -60,7 +60,7 @@ const FILES = {
     [/for [\d,]+\+? Geometry Dash YouTubers/g, () => `for ${/for ([\d,]+\+?) Gorilla Tag (?:and Gilla )?YouTubers/.exec(mine('index.html'))?.[1] || '1,300+'} Geometry Dash and Gilla YouTubers`, 3],
     ['"alternateName":"ChannelRanks GD"', '"alternateName":["ChannelRanks GTag","ChannelRanks GT"]'],
     ['placeholder="e.g. RobTopGames"', 'placeholder="e.g. Gorilla Tag VR"'], ['placeholder="https://www.youtube.com/@RobTopGames"', 'placeholder="https://www.youtube.com/@_GorillaTagVR"'],
-    ['<a href="/">Other games</a>', '<a href="{other-path}">{other-name} tracker</a>'],
+    ['<a href="/">Other games</a>', '<a href="{other-path}">{other-name} tracker</a>\n      <span class="sep" aria-hidden="true">•</span>\n      <a href="/terraria/">Terraria tracker</a>'],
     ['href="/" aria-label="Other games" title="YouTubers of other games on ChannelRanks"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="og-l">Other games</span><span class="og-s">Games</span></a>', 'href="{other-path}" aria-label="{other-name} YouTubers" title="Another game: {other-name} YouTubers"><img src="{other-path}logo-96.png?v=3" width="20" height="20" alt=""><span class="og-l">{other-name}</span><span class="og-s">{other-short}</span></a>'],
     // (the sentence is GD's, only its links are different here)
     ['">top 100</a> or <a href="c/">all creators</a>.', '">top 100</a>, <a href="gilla-youtubers/">Gilla YouTubers</a>, <a href="geometry-dash-youtubers-to-watch/">YouTubers to watch</a> or <a href="c/">all creators</a>.'],
@@ -89,10 +89,11 @@ const FILES = {
     ['    <button class="btn sm" type="button" data-win-switch="1">Show 24h</button>`;', '    ${w === 1 ? \'\' : \'<button class="btn sm" type="button" data-win-switch="1">Show 24h</button>\'}`;'],
   ],
   'js/app.js': [], 'js/game.js': [], 'js/charts.js': [], 'js/list.js': [], 'js/milestones-page.js': [], 'js/milestones.js': [], 'js/overview.js': [], 'js/pack.js': [], 'js/share.js': [],
-  'scripts/creator-page.mjs': [['Another game: <a href="/gorilla-tag/">Gorilla Tag YouTubers</a>', 'Another game: <a href="{other-path}">{other-name} YouTubers</a>', 2]], 'scripts/site-data.mjs': [], 'scripts/indexnow.mjs': [],
+  'scripts/creator-page.mjs': [], 'scripts/site-data.mjs': [], 'scripts/indexnow.mjs': [],
   'scripts/clean-history.mjs': [], 'scripts/units.mjs': [],
-  'scripts/game.mjs': [['Another game: <a href="/gorilla-tag/${GAME}">Gorilla Tag YouTubers</a>', 'Another game: <a href="{other-path}${GAME}">{other-name} YouTubers</a>']],
+  'scripts/game.mjs': [],
   'scripts/lists.mjs': [
+    [/const GAMES = \[\n[\s\S]*?\n\];/, () => "const GAMES = [\n  ['{other-name}', '{other-path}', '{other-list}/', '{other-es}/'],\n  ['Terraria', '/terraria/', 'most-subscribed-terraria-youtubers/', 'es/youtubers-de-terraria/'],\n];"],
     ["WATCH_LIST = '',", "WATCH_LIST = 'geometry-dash-youtubers-to-watch/',"], [/^\/\/ \(WATCH_LIST and .*\n/m, ''],
     ["SMALL_LIST = '';", "SMALL_LIST = 'small-geometry-dash-youtubers/';"],
     ["GILLA_LIST = '';", "GILLA_LIST = 'gilla-youtubers/';"],
@@ -101,13 +102,10 @@ const FILES = {
     ['UPLOAD_GAMES = null;', 'UPLOAD_GAMES = { gilla: /gilla/i, gt: /gorilla\\s?tag|\\bg\\s?tag|gtag/i };'],
   ],
   'scripts/more-lists.mjs': [
-    [/const OTHER_GAME = \{.*\};\n/, () => "const OTHER_GAME = { name: '{other-name}', top: '{other-path}{other-list}/' };\n"],
     ['Everyone below uploaded in the last 30 days.', 'Everyone below uploaded in the last 30 days. Videos about Gilla count too.'],
     ['посвящено Geometry Dash или если он стал известен благодаря этой игре', 'посвящено Gorilla Tag или Gilla либо если он стал известен благодаря этим играм'],
   ],
   'scripts/list-pages.mjs': [
-    ['Another game: <a href="/gorilla-tag/most-subscribed-gorilla-tag-youtubers/">most subscribed Gorilla Tag YouTubers</a>', 'Another game: <a href="{other-path}{other-list}/">most subscribed {other-name} YouTubers</a>'],
-    ['Otro juego: <a href="/gorilla-tag/most-subscribed-gorilla-tag-youtubers/" hreflang="en">youtubers de Gorilla Tag</a> (en inglés).', 'Otro juego: <a href="{other-path}{other-es}/">youtubers de {other-name}</a>.'],
     ['when Geometry Dash is most of what it uploads', 'when Gorilla Tag or Gilla is most of what it uploads'], ['lo que sube es de Geometry Dash,', 'lo que sube es de Gorilla Tag o Gilla,'],
     ["const DEVELOPER = 'UCz_yk8mDSAnxJq0ar66L4sw';    // RobTopGames, who makes the game", "const DEVELOPER = 'UCyOG9f8likyOBaPg7RmeUIw';    // the game's own channel"], ["page: 'most subscribed'", "page: 'top list'"],
   ],

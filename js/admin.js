@@ -268,6 +268,7 @@ async function ownerSave(c, empty) {
     return false;
   } finally { ownerSaving--; if (rev.loaded) showReviewBadge(); }
   unsaved = null; dropKept(TAB);
+  for (const x of owed) { owed.delete(x); rememberRemoved(x); }
   const { both, gone } = mergeNotes, names = (set) => { const l = [...set]; set.clear(); return `${l.slice(0, 3).join(', ')}${l.length > 3 ? ` and ${l.length - 3} more` : ''} ${l.length > 1 ? 'were' : 'was'}`; };
   if (both.size) toast(`${names(both)} changed somewhere else too. Your version is the one that's saved.`);
   const them = gone.size > 1 ? 'those creators' : 'that creator';
@@ -339,9 +340,10 @@ async function useKept(tab) {
   for (const c of added) state.creators.push({ ...c, id: next++ });
   afterDataChange();
   const ok = await ownerSave();
-  if (!ok) return;
+  if (!ok) { for (const c of removed) owed.add(c); return; }
   dropKept(tab);
   ownerSay('✓ That change is saved now.', 'ok');
+  for (const c of removed) await rememberRemoved(c);
   nextKept();
 }
 const LOST = "Couldn't reach the database, so this isn't saved yet. It goes along with the next change you save.";
@@ -792,6 +794,8 @@ async function reviewUndo(i) {
 // (given another link and another name somewhere else in the meantime, it isn't recognised as the one that was removed here)
 const removeQuestion = (c) => `Remove ${c.name} from the tracker?${c.channelId && !isGone(c) ? " It won't be suggested again." : ''}`;
 // A removed channel isn't suggested again. Not one YouTube lost (it may come back), nor one that's still on the list another time.
+// (owed: the save with the removal in it failed, so this is done after the one it goes along with)
+const owed = new Set();
 async function rememberRemoved(c) { if (c.channelId && !isGone(c) && !findCreator(c.channelId)) await addDismissed([c.channelId]); }
 const removedText = (c) => { const now = state.creators.find((x) => x.id === c.id); return now ? `${c.name} was replaced somewhere else by ${now.name}, which is still on the list.` : `Removed ${c.name}.`; };
 async function removeCreator(id) {
@@ -799,7 +803,7 @@ async function removeCreator(id) {
   if (!c || !canChange() || !confirm(removeQuestion(c))) return;
   state.creators = state.creators.filter((x) => x.id !== id);
   afterDataChange();
-  if (await ownerSave()) { ownerSay(removedText(c), 'ok'); await rememberRemoved(c); }
+  if (await ownerSave()) { ownerSay(removedText(c), 'ok'); await rememberRemoved(c); } else owed.add(c);
   renderReview();
 }
 async function driftStop(id) {
@@ -1508,7 +1512,7 @@ async function deleteEdit() {
   state.creators = state.creators.filter((x) => x.id !== c.id);
   $('#dlg-edit').close();
   afterDataChange();
-  if (await ownerSave()) { toast(removedText(c), 'ok'); await rememberRemoved(c); }
+  if (await ownerSave()) { toast(removedText(c), 'ok'); await rememberRemoved(c); } else owed.add(c);
 }
 
 /* ═══════════════ ADMIN: YOUTUBE FETCH ═══════════════ */

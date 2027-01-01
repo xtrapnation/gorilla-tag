@@ -206,7 +206,7 @@ function renderKpis() {
   const cover = coverText(t), from = t.measured < n * 0.95 ? `<span class="kpi-cover"> <span>(${cover})</span></span>` : '';
   for (const [el, d] of [[$('#k-subs-sub'), t.subs], [$('#k-views-sub'), t.views]]) {
     setHtml(el, t.measured ? `${gainHtml(d)} in ${winLabel()}${from}` : `no ${winLabel()} data yet`);
-    el.title = t.measured && cover ? `From ${cover}. The others haven't been tracked that long yet` : '';
+    el.title = t.measured && cover ? `From ${cover}. The others haven't been tracked that long yet, or are only checked once a week` : '';
   }
   $('#k-subs-card').href = `#rankings?l=gains&k=subs&w=${w}`;
   $('#k-views-card').href = `#rankings?l=gains&k=views&w=${w}`;

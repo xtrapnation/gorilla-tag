@@ -12,10 +12,9 @@
 
 import { SITE_URL, esc, full, fmtN, fmtSubs, dateText, newest, breadcrumbs, top, OWN, TYPE } from './creator-page.mjs';
 import { LIST_PAGE_CSS, inWords, rows, table, data, otherLists } from './list-pages.mjs';
-import { WATCH_LIST, GILLA_LIST, STOPPED_LIST, RUSSIAN_LIST, SOURCE, ytLogo, SMALL_LIST, GAME_WORDS_ARE, aboutTheGame, stillAboutIt, aboutGilla, isUploading } from './lists.mjs';
+import { WATCH_LIST, GILLA_LIST, STOPPED_LIST, RUSSIAN_LIST, SOURCE, ytLogo, OTHER_TOPS, SMALL_LIST, GAME_WORDS_ARE, aboutTheGame, stillAboutIt, aboutGilla, isUploading } from './lists.mjs';
 
 const SIZE = 100, WATCH_SIZE = 25, STOPPED_SIZE = 50;
-const OTHER_GAME = { name: 'Geometry Dash', top: '/geometry-dash/most-subscribed-geometry-dash-youtubers/' };
 
 // What's in the column k (a video, or the date of the last one) goes under the channel's name on phones
 const VIDEO_CSS = `
@@ -33,13 +32,12 @@ const withVideo = (heading, list, link, cell) => table(['#', 'Channel', 'Subscri
 const videoCell = ([id, title, at], extra = '') => `<a href="https://www.youtube.com/watch?v=${esc(id)}">${esc(title)}</a><span>${dateText(at)}${extra}</span>`;
 
 // Under every list in English
-const ending = ({ up, total, lists, here, other, missing = true }) => `${missing ? `<p>Is somebody missing? <a class="in" href="${up}#suggest">Suggest a channel</a>.</p>
+const ending = ({ up, total, lists, here, missing = true }) => `${missing ? `<p>Is somebody missing? <a class="in" href="${up}#suggest">Suggest a channel</a>.</p>
 ` : ''}<p class="btns"><a class="btn p" href="${up}">Open the tracker<span aria-hidden="true"> →</span></a><a class="btn" href="${up}c/">All ${full(total)} creators</a></p>
 ${otherLists(lists, up, here, 'en')}
-<footer>${ytLogo(up)}${SOURCE.en} YouTube rounds subscriber counts. Visits are counted without personal data: <a href="${up}#what-we-count">what we count</a>. Another game: ${other}.</footer>
+<footer>${ytLogo(up)}${SOURCE.en} YouTube rounds subscriber counts. Visits are counted without personal data: <a href="${up}#what-we-count">what we count</a>. ${OTHER_TOPS.en}</footer>
 </main></body></html>
 `;
-const otherTop = () => `<a href="${OTHER_GAME.top}">most subscribed ${OTHER_GAME.name} YouTubers</a>`;
 
 // ── To watch ──────────────────────────────────────────────
 // The video to show: the newest one that names the game, if there is one from the last 30 days
@@ -61,7 +59,7 @@ ${withVideo('New video', channels, link, (c) => { const language = (c.language |
 ${first.length > 1 ? '<p class="go">Two lists: <a class="in" href="#long">channels with long videos</a> and <a class="in" href="#shorts">Shorts channels</a>.</p>\n' : ''}${part('long', 'Channels with long videos', long)}${part('shorts', 'Shorts channels', shorts)}<h2>How this list works</h2>
 <p>These are the ${WATCH_SIZE} biggest channels of each kind that uploaded in the last 30 days and are still about the game: at least one in four of their newest videos has ${GAME_WORDS_ARE} in the title, and no other big game. The video shown is the newest one that names the game, if there is one from the last 30 days. A channel that stops uploading leaves the list by itself.</p>
 <p>It goes by subscribers only, so it says who is big and uploading, not who is best. Smaller channels can be just as much fun: ${lists.has(SMALL_LIST) ? `see <a class="in" href="${up}${SMALL_LIST}">small Gorilla Tag YouTubers to watch</a>` : 'they are all in the tracker'}.</p>
-${ending({ up, total: ranked.length, lists, here: WATCH_LIST, other: otherTop() })}`;
+${ending({ up, total: ranked.length, lists, here: WATCH_LIST })}`;
 }
 
 // ── Small ones to watch ───────────────────────────────────
@@ -82,7 +80,7 @@ ${long.length && shorts.length ? '<p class="go">Two lists: <a class="in" href="#
 <p>A channel is about the game when at least one in four of its newest videos has ${GAME_WORDS_ARE} in the title, and no other big game. It also needs such a video from the last 30 days: the newest one is shown. Channels marked Inactive in the tracker aren't here, and neither are the ones that belong to a game and not to a YouTuber.</p>
 <p>The order is by typical views: the middle value of a channel's newest videos, up to ten. Only videos that are at least two days and at most 180 days old count, and a channel needs five of them. These are the first ${WATCH_SIZE} of each kind. A channel that reaches 10,000 subscribers, or stops making videos about the game, leaves the list by itself.</p>
 <p>Do you make Gorilla Tag videos yourself? <a class="in" href="${up}#suggest">Suggest your channel</a>.</p>
-${ending({ up, total: ranked.length, lists, here: SMALL_LIST, other: otherTop(), missing: false })}`;
+${ending({ up, total: ranked.length, lists, here: SMALL_LIST, missing: false })}`;
 }
 
 // ── Gilla ─────────────────────────────────────────────────
@@ -98,7 +96,7 @@ ${withVideo('Newest Gilla video', list, link, (c) => videoCell(profiles.get(c.ch
 <h2>How this list works</h2>
 <p>Gilla (or Gilla VR) is a virtual reality game that many Gorilla Tag YouTubers play as well. These are the ${list.length} biggest channels with Gilla in the title of at least three of their newest videos; hashtags don't count. A channel that moves on to other games leaves the list by itself.</p>
 <p>The order is by subscribers, and those are for the whole channel, not only for its Gilla videos. It says who is biggest, not who is best.</p>
-${ending({ up, total: ranked.length, lists, here: GILLA_LIST, other: otherTop() })}`;
+${ending({ up, total: ranked.length, lists, here: GILLA_LIST })}`;
 }
 
 // ── Stopped uploading ─────────────────────────────────────
@@ -116,7 +114,7 @@ ${table(['#', 'Channel', 'Subscribers', 'Last video', 'Type'], rows(list, link, 
 <h2>How this list works</h2>
 <p>These are the ${list.length} biggest Gorilla Tag YouTubers in the tracker whose newest public video is more than a year old. We only see the date. Whether somebody quit for good, is taking a break or went on with another channel, we can't tell, and some of these are second channels of people who still upload.</p>
 <p>A channel that uploads again leaves the list by itself. Quiet channels are checked once a week, so that can take a few days.</p>
-${ending({ up, total: ranked.length, lists, here: STOPPED_LIST, other: otherTop() })}`;
+${ending({ up, total: ranked.length, lists, here: STOPPED_LIST })}`;
 }
 
 // ── Russian ───────────────────────────────────────────────
@@ -143,7 +141,7 @@ ${active.length > 2 ? `<p class="go">Самые крупные каналы, н�
 <p>Кого-то не хватает? <a class="in" href="${up}#suggest" hreflang="en">Предложите канал</a> (на английском).</p>
 <p class="btns"><a class="btn p" href="${up}" hreflang="en">Открыть трекер (на английском)</a></p>
 ${otherLists(lists, up, RUSSIAN_LIST, 'ru')}
-<footer>${ytLogo(up)}${SOURCE.ru} Посещения считаются без персональных данных: <a href="${up}#what-we-count" hreflang="en">что мы считаем</a> (на английском). Другая игра: <a href="${OTHER_GAME.top}" hreflang="en">топ ютуберов ${OTHER_GAME.name}</a> (на английском).</footer>
+<footer>${ytLogo(up)}${SOURCE.ru} Посещения считаются без персональных данных: <a href="${up}#what-we-count" hreflang="en">что мы считаем</a> (на английском). ${OTHER_TOPS.ru}</footer>
 </main></body></html>
 `;
 }

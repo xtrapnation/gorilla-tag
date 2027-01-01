@@ -270,7 +270,7 @@ function rankLineHtml(c, h) {
   const first = rk[0], best = rk.reduce((a, b) => (b[1] < a[1] ? b : a)), now = c._rank ?? rk[rk.length - 1][1];
   const moved = first[1] - now;
   return !moved && best[1] >= now
-    ? `Rank <b>#${now}</b>, unchanged since ${fmtDay(first[0])}`
+    ? `Rank <b>#${now}</b>, ${rk.every((x) => x[1] === now) ? 'unchanged since' : 'the same as on'} ${fmtDay(first[0])}`
     : `Rank <b>#${now}</b> now · <b>#${first[1]}</b> on ${fmtDay(first[0])}${moved ? ` <span class="rk-d ${moved > 0 ? 'up' : 'down'}" style="display:inline">${moved > 0 ? '▲' : '▼'}${Math.abs(moved)}</span>` : ''}${best[1] < now && best[1] < first[1] ? ` · best <b>#${best[1]}</b> on ${fmtDay(best[0])}` : ''}`;
 }
 // Downloads the creator's file and fills in the rest of the window. Also what "Try again" does after a failed download.
@@ -373,7 +373,7 @@ function renderCreatorChart() {
     const raw = seriesFor(h, c, cr.range).filter((p) => p[i] != null);
     const pts = raw.map((p, k) => {
       const q = raw[k - 1], gap = q ? Math.round((p[0] - q[0]) / 864e5) : 0;
-      return [p[0], p[i], `${fmtDay(p[0])}${q ? ` · ${fmtG(p[i] - q[i])} ${gap > 1 ? `in ${gap} days` : 'that day'}` : ''}`];
+      return [p[0], p[i], `${fmtDay(p[0])}${q ? ` · ${fmtG(p[i] - q[i])} ${gap > 1 ? `in ${gap} days` : 'since the day before'}` : ''}`];
     });
     drawChart(box, [{ name: c.name, color: 'var(--accent)', pts }], fmtN, false, { area: true, unit, label });
     // YouTube's total also drops when videos are unlisted or deleted. The line above leaves that out, the graph can't

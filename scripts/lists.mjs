@@ -62,6 +62,19 @@ export function available(ranked, profiles = new Map()) {
   return out;
 }
 
+// The other games on channelranks.com, for the last sentence of every page: name, address, top 100, top 100 in Spanish.
+// (a list that gets too short leads to the top 100 by itself, see forwardPage in scripts/list-pages.mjs)
+const GAMES = [
+  ['Geometry Dash', '/geometry-dash/', 'most-subscribed-geometry-dash-youtubers/', 'es/youtubers-de-geometry-dash/'],
+  ['Terraria', '/terraria/', 'most-subscribed-terraria-youtubers/', 'es/youtubers-de-terraria/'],
+];
+export const otherGames = (page = '') => `Other games: ${GAMES.map(([name, at]) => `<a href="${at}${page}">${name} YouTubers</a>`).join(' and ')}.`;
+export const OTHER_TOPS = {
+  en: `Other games: ${GAMES.map(([name, at, top]) => `<a href="${at}${top}">most subscribed ${name} YouTubers</a>`).join(' and ')}.`,
+  es: `Otros juegos: ${GAMES.map(([name, at, , es]) => `<a href="${at}${es}">youtubers de ${name}</a>`).join(' y ')}.`,
+  ru: `Другие игры: ${GAMES.map(([name, at, top]) => `<a href="${at}${top}" hreflang="en">топ ютуберов ${name}</a>`).join(' и ')} (обе страницы на английском).`,
+};
+
 // At the bottom of every page with numbers: whose they are, and what is this site's own work
 const TERMS = 'https://www.youtube.com/t/terms', PRIVACY = 'https://policies.google.com/privacy';
 // YouTube's own logo, linked to YouTube (their rules: as it is, the word at least 20px high). The colours are in creator-page.mjs.

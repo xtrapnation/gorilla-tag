@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { SITE_URL, WEBSITE, fmtSubs, rankCreators, pageNames, isGone, breadcrumbs, top } from './creator-page.mjs';
-import { TOP_LIST, SOURCE, NOT_LISTED } from './lists.mjs';
+import { TOP_LIST, SOURCE, NOT_LISTED, otherGames } from './lists.mjs';
 
 // Not in the game either, but still on the lists until the owner decides: big channels whose stored videos are all about something else
 const NOT_PLAYED = new Set([
@@ -100,7 +100,7 @@ function gamePage(total, at) {
 <h2>How it works</h2>
 <p>Everybody gets the same ten pairs today. They start easy and end close. The pairs are drawn from the ${POOL} biggest channels in <a class="in" href="${up}">the tracker</a>. YouTube rounds subscriber counts, so channels that are nearly level are never put against each other.</p>
 <p>Your result stays in this browser. Nobody else sees it unless you share it. Want to practise? Look at the <a class="in" href="${up}${TOP_LIST}">top 100</a> or <a class="in" href="${up}c/">all creators</a>.</p>
-<footer>${SOURCE.en} Visits are counted without personal data: <a href="${up}#what-we-count">what we count</a>. Another game: <a href="/geometry-dash/${GAME}">Geometry Dash YouTubers</a>.</footer>
+<footer>${SOURCE.en} Visits are counted without personal data: <a href="${up}#what-we-count">what we count</a>. ${otherGames(GAME)}</footer>
 </main></body></html>
 `;
 }
