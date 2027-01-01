@@ -1107,7 +1107,7 @@ function visHourlyHtml(A, typical) {
   const busiest = known.length ? rows.reduce((b, r, i) => (r.v != null && r.v > (rows[b]?.v ?? -1) ? i : b), 0) : -1;
   const legend = `<span class="vh-leg"><i class="v"></i>Visits${hasP ? '<i class="p"></i>Visitors<i class="w"></i>New visitors' : ''}</span>`;
   const sum = known.length
-    ? `<div class="vh-sum"><div><b>${tot('v').toLocaleString('en-US')}</b><span>visits</span></div>${dayPeople != null ? `<div><b>${dayPeople.toLocaleString('en-US')}</b><span>different visitors</span></div>` : ''}${hasP && day !== 'typ' ? `<div><b>${tot('w').toLocaleString('en-US')}</b><span>new visitors</span></div>` : ''}${known.some((r) => r.v) ? `<div><b>${hl(busiest)}</b><span>busiest hour</span></div>` : ''}</div>`
+    ? `<div class="vh-sum"><div class="visits"><b>${tot('v').toLocaleString('en-US')}</b><span>visits</span></div>${dayPeople != null ? `<div class="people"><b>${dayPeople.toLocaleString('en-US')}</b><span>different visitors</span></div>` : ''}${hasP && day !== 'typ' ? `<div class="new"><b>${tot('w').toLocaleString('en-US')}</b><span>new visitors</span></div>` : ''}${known.some((r) => r.v) ? `<div><b>${hl(busiest)}</b><span>busiest hour</span></div>` : ''}</div>`
     : '';
   return visCard(title, sub, `
     ${seg}
@@ -1162,7 +1162,7 @@ function renderVisitors() {
   const goneWeek = goneSince(A, week0), goneRange = goneSince(A, range0);
   const weekList = people.filter((p) => p.last >= week0), week = weekList.length + howMany(goneWeek), month = people.filter((p) => p.last >= month0).length + howMany(goneSince(A, month0));
   const returning = week ? (weekList.filter((p) => p.visits > 1 || p.first < week0).length + howMany(goneWeek) - goneWeek[0]) / week : 0;
-  const tile = (l, v, s = '') => `<div class="cr-stat"><div class="l">${l}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
+  const tile = (l, v, s = '', of = '') => `<div class="cr-stat ${of}"><div class="l">${l}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
   const todayRow = A.days[dayBefore(1)];      // yesterday: the last full day (the nightly tally runs just after midnight)
   // hours (viewer's time) over the chosen range
   const shift = pacificToLocalShift();
@@ -1178,7 +1178,14 @@ function renderVisitors() {
   const { from, use } = visitDetailHtml(inRange.map(([, x]) => x), bars);
   const recent = recentVisitsHtml(A);
   const short = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }), d = (x) => short.format(new Date(x + 'T12:00'));
-  const legend = `<i class="dot" style="background:var(--accent)"></i>Visitors <i class="dot" style="background:var(--gold)"></i>Visits`;
+  const legend = '<i class="dot people"></i>Visitors <i class="dot visits"></i>Visits';
+  // everybody who has ever been here, day by day: each visitor counts from their first day on (the ones who left the list,
+  // see goneSince, from their last)
+  const came = {}; for (const p of people) came[p.first] = (came[p.first] || 0) + 1;
+  for (const [last, g] of Object.entries(A.gone || {})) came[last] = (came[last] || 0) + howMany(g);
+  const firsts = Object.entries(came).sort((a, b) => (a[0] < b[0] ? -1 : 1)); let sofar = 0, fi = 0;
+  const upTo = (day) => { while (fi < firsts.length && firsts[fi][0] <= day) sofar += firsts[fi++][1]; return sofar; };
+  const growth = days.map(([day]) => [dayMs(day), upTo(day)]).slice(days.length - inRange.length), everyone = growth.at(-1)?.[1] || 0, more = everyone - (growth[0]?.[1] || 0);
   const rangeTxt = vis.range === 'all' ? 'all time' : 'last ' + vis.range + ' days';
   const at = $('.vis-recent', body)?.scrollTop || 0;
   const helpOpen = $('.vis-note', body)?.open;
@@ -1190,16 +1197,17 @@ function renderVisitors() {
   body.innerHTML = `
     ${visGroup('Overview', '', `
       <div class="vis-kpis">
-        ${tile('Yesterday', (todayRow?.visitors ?? 0).toLocaleString('en-US'), `visitors · ${(todayRow?.visits ?? 0).toLocaleString('en-US')} visits`)}
-        ${tile('Last 7 days', week.toLocaleString('en-US'), 'different visitors')}
-        ${tile('Last 30 days', month.toLocaleString('en-US'), 'different visitors')}
-        ${tile('Visits, 7 days', visits7.toLocaleString('en-US'), `${(visits7 / Math.max(1, week)).toFixed(1)} per visitor`)}
+        ${tile('Yesterday', (todayRow?.visitors ?? 0).toLocaleString('en-US'), `visitors · <b class="of-visits">${(todayRow?.visits ?? 0).toLocaleString('en-US')} visits</b>`, 'people')}
+        ${tile('Last 7 days', week.toLocaleString('en-US'), 'different visitors', 'people')}
+        ${tile('Last 30 days', month.toLocaleString('en-US'), 'different visitors', 'people')}
+        ${tile('Visits, 7 days', visits7.toLocaleString('en-US'), `${(visits7 / Math.max(1, week)).toFixed(1)} per visitor`, 'visits')}
         ${tile('Average visit', fmtTime(visits7 ? sec7 / visits7 : 0), 'active time, 7 days')}
         ${tile('Came back', Math.round(returning * 100) + '%', 'of this week\'s visitors')}
       </div>
       <div class="vis-graphs">
         ${visCard('Activity per day', legend, '<div class="chart" id="vis-chart"></div>', 'vis-daily')}
         <div id="vis-hourly">${visHourlyHtml(A, (vis.typical = hours))}</div>
+        ${visCard('Total visitors', `<b class="of-people">${everyone.toLocaleString('en-US')}</b> different visitors so far${more ? ` · +${more.toLocaleString('en-US')} since ${d(inRange[0][0])}` : ''}`, '<div class="chart" id="vis-growth"></div>', 'vis-daily vis-total')}
       </div>`, 'first')}
     ${recent}
     ${from}
@@ -1219,9 +1227,10 @@ function renderVisitors() {
       For anything else, use <b>Remove</b> in Recent visits. Visitors are anonymous ids, no personal data.</p></details>`;
   if (at) $('.vis-recent', body).scrollTop = at;
   drawChart($('#vis-chart'), [
-    { name: 'Visitors', color: 'var(--accent)', pts: inRange.map(([day, x]) => [dayMs(day), x.visitors]) },
-    { name: 'Visits', color: 'var(--gold)', pts: inRange.map(([day, x]) => [dayMs(day), x.visits]) },
+    { name: 'Visitors', color: 'var(--vis-people)', pts: inRange.map(([day, x]) => [dayMs(day), x.visitors]) },
+    { name: 'Visits', color: 'var(--vis-visits)', pts: inRange.map(([day, x]) => [dayMs(day), x.visits]) },
   ], fmtN, false, { zero: true });
+  drawChart($('#vis-growth'), [{ name: 'Visitors', color: 'var(--vis-people)', pts: growth }], fmtN, false, { zero: true, area: true, unit: 'visitors so far', label: 'Total visitors' });
 }
 
 // Where visitors come from, what they use and who they look at (visits recorded since this detail was added)
