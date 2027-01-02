@@ -20,7 +20,7 @@ const cardImage = (src, far = true, limit = 8000) => new Promise((done) => {
 // What every picture needs. Without YouTube's logo there is no picture: it has to be next to the numbers.
 async function cardParts(names) {
   const text = names.join('') + 'Gorilla Tag 0123456789', font = Promise.all([500, 700, 800].map((w) => document.fonts.load(`${w} 40px "Plus Jakarta Sans"`, text))).catch(() => {});
-  const [yt, logo] = await Promise.all([cardImage('developed-with-youtube.png', false), cardImage('logo-192.png?v=3', false), Promise.race([font, sleep(3000)])]);
+  const [yt, logo] = await Promise.all([cardImage('developed-with-youtube.png', false), cardImage('logo-192.png?v=4', false), Promise.race([font, sleep(3000)])]);
   if (!yt) throw new Error("YouTube's logo didn't load");
   return { yt, logo };
 }

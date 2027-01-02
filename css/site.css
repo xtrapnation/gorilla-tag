@@ -187,14 +187,14 @@ body.is-admin .public-only { display: none !important; }
 .hdr .wrap { display: flex; align-items: center; gap: 14px; height: 64px; }
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; text-decoration: none; }
 .brand > div { min-width: 0; }
-.brand img { width: 38px; height: 38px; border-radius: 50%; box-shadow: 0 4px 14px rgba(255,138,61,.22); }
+.brand img { width: 38px; height: 38px; }
 .brand-title { font-size: 15.5px; font-weight: 800; line-height: 1.3; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand-title b { color: var(--accent); font-weight: 800; }
 .brand-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hdr-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 /* the way to the other game */
 .other-game { gap: 8px; text-decoration: none; }
-.other-game img { width: 20px; height: 20px; border-radius: 50%; }
+.other-game img { width: 20px; height: 20px; }
 .og-s { display: none; }
 @media (max-width: 920px) { .og-l { display: none; } .og-s { display: inline; } }
 @media (min-width: 701px) and (max-width: 800px) { .other-game { width: 40px; padding: 0; } .og-s { display: none; } }

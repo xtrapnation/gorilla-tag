@@ -119,8 +119,8 @@ export function top({ title, short, desc, url, type, image, ld, css, total, page
 <link rel="canonical" href="${url}">
 <meta property="og:type" content="${type}"><meta property="og:title" content="${esc(short)}"><meta property="og:description" content="${esc(desc)}">
 <meta property="og:url" content="${url}"><meta property="og:site_name" content="ChannelRanks">${LOCALE[lang] ? `<meta property="og:locale" content="${LOCALE[lang]}">` : ''}
-${image || `<meta property="og:image" content="${SITE_URL}preview.png?v=3"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Gorilla Tag YouTubers, ranked by subscribers, views and uploads"><meta name="twitter:card" content="summary_large_image">`}
-<meta name="theme-color" content="#060a10"><link rel="icon" href="${up}favicon.ico?v=3" sizes="48x48"><link rel="icon" type="image/png" href="${up}logo-96.png?v=3"><link rel="apple-touch-icon" href="${up}apple-touch-icon.png?v=3">
+${image || `<meta property="og:image" content="${SITE_URL}preview.png?v=4"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Gorilla Tag YouTubers, ranked by subscribers, views and uploads"><meta name="twitter:card" content="summary_large_image">`}
+<meta name="theme-color" content="#060a10"><link rel="icon" href="${up}favicon.ico?v=4" sizes="48x48"><link rel="icon" type="image/png" href="${up}logo-96.png?v=4"><link rel="apple-touch-icon" href="${up}apple-touch-icon.png?v=4">
 <script>${THEME}</script>
 <script defer src="${up}js/visits.js" data-page="${page}"${id && ` data-id="${esc(id)}"`}></script>
 <script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': ld }).replace(/</g, '\\u003c')}</script>
