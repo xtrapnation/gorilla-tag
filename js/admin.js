@@ -593,7 +593,7 @@ async function openReview() {
 const uplSelect = (v) => `<select data-f="uploading" aria-label="Upload status"><option value="auto"${v === 'auto' ? ' selected' : ''}>Automatic</option>${['yes', 'rare', 'no'].map((k) => `<option value="${k}"${v === k ? ' selected' : ''}>${UPLOAD[k]}</option>`).join('')}</select>`;
 // What each night's YouTube units went to (backups/quota.json, scripts/units.mjs)
 const UNITS_A_DAY = 10000, SEARCHES_A_DAY = 100;
-const UNITS_FOR = { stats: 'Subscribers and views', uploads: 'New uploads of every channel', videos: 'Views of those videos', found: 'Looking for new channels', suggested: 'Channels visitors suggested', recheck: 'Do channels still fit? (monthly)', import: 'Channels from the import list' };
+const UNITS_FOR = { stats: 'Subscribers and views', uploads: 'New uploads of every channel', videos: 'Views of those videos', found: 'Looking for new channels', suggested: 'Channels visitors suggested', recheck: 'Do channels still fit? (monthly)', import: 'Channels from the import list', 'most viewed': 'Most viewed videos of all time' };
 const unitsOf = (night) => Object.values(night?.units || {}).reduce((a, n) => a + n, 0);
 function unitsHtml() {
   const [last] = rev.nights, day = (d) => new Date(d + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), num = (n) => n.toLocaleString('en-US');
@@ -1270,7 +1270,7 @@ const VIS_SRC = { direct: 'Direct / bookmark', google: 'Google', bing: 'Bing', d
   reddit: 'Reddit', discord: 'Discord', x: 'X / Twitter', github: 'GitHub', chatgpt: 'ChatGPT', gemini: 'Gemini', copilot: 'Copilot', claude: 'Claude', perplexity: 'Perplexity', tiktok: 'TikTok',
   facebook: 'Facebook', instagram: 'Instagram', gdbrowser: 'GDBrowser', 'creator page': 'A creator page on this site',
   milestone: 'A milestone post', ytprofile: 'Your YouTube profile', ytsecond: 'Your second channel' };
-const VIS_LAND = { creators: 'Creators list', 'creator page': "A creator's page", 'all creators': 'List of all creators', 'most subscribed': 'Most subscribed page', spanish: 'Spanish page', russian: 'Russian page', 'to watch': 'YouTubers to watch page', small: 'Small YouTubers page', gilla: 'Gilla page', stopped: 'Stopped uploading page', 'front page': 'ChannelRanks front page',
+const VIS_LAND = { creators: 'Creators list', 'creator page': "A creator's page", 'all creators': 'List of all creators', 'most subscribed': 'Most subscribed page', spanish: 'Spanish page', russian: 'Russian page', 'to watch': 'YouTubers to watch page', small: 'Small YouTubers page', gilla: 'Gilla page', stopped: 'Stopped uploading page', 'most viewed': 'Most viewed videos page', 'playing now': 'Who plays which mod page', portuguese: 'Portuguese page', 'front page': 'ChannelRanks front page',
   'top list': 'Most subscribed page', creator: 'Shared creator link', rankings: 'Rankings', uploads: 'Top uploads', compare: 'Compare',
   milestones: 'Milestones', favourites: 'Favourites', game: 'Game' };
 const VIS_TABS = { creators: 'Creators', rankings: 'Rankings', uploads: 'Top uploads', compare: 'Compare', milestones: 'Milestones', favourites: 'Favourites' };

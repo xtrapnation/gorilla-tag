@@ -48,7 +48,7 @@ const COLOURS = [['#29c2ee', '#ff8a3d'], ['#6ad8f7', '#ffb27d'], ['#03202b', '#2
   ['rgba(41, 194, 238', 'rgba(255, 138, 61'], ['rgba(41,194,238', 'rgba(255,138,61'], ['rgba(9, 145, 192', 'rgba(224, 98, 20']];
 const TEXT = [
   ['most-subscribed-geometry-dash-youtubers', 'most-subscribed-gorilla-tag-youtubers'], ['youtubers-de-geometry-dash', 'youtubers-de-gorilla-tag'],
-  ['geometry-dash-youtubers-to-watch', 'gorilla-tag-youtubers-to-watch'], ['geometry-dash-youtubers-who-stopped', 'gorilla-tag-youtubers-who-stopped'], ['small-geometry-dash-youtubers', 'small-gorilla-tag-youtubers'], ['youtubery-geometry-dash', 'youtubery-gorilla-tag'],
+  ['geometry-dash-youtubers-to-watch', 'gorilla-tag-youtubers-to-watch'], ['geometry-dash-youtubers-who-stopped', 'gorilla-tag-youtubers-who-stopped'], ['small-geometry-dash-youtubers', 'small-gorilla-tag-youtubers'], ['most-viewed-geometry-dash-videos', 'most-viewed-gorilla-tag-videos'], ['geometry-dash-mod-youtubers', 'gorilla-tag-mod-youtubers'], ['youtubery-geometry-dash', 'youtubery-gorilla-tag'],
   ['channelranks.com/geometry-dash', 'channelranks.com/gorilla-tag'], ['/geometry-dash/', '/gorilla-tag/'], ['\\/geometry-dash\\/', '\\/gorilla-tag\\/'], ['Geometry Dash', 'Gorilla Tag'], ['Геометри Даш', 'Горилла Таг'],
   ['gd-tracker-v2-', 'gtag-tracker-'], ['gd-favs', 'gtag-favs'], ['gd-compact', 'gtag-compact'], ['gd-hidecols', 'gtag-hidecols'], ['gd-showcols', 'gtag-showcols'], ['gd-sugg', 'gtag-sugg'], ['gd-game', 'gtag-game'],
   ['`gd-youtubers-', '`gtag-youtubers-'], ['`gd-tracker-$', '`gtag-tracker-$'], [/\bGD\b/g, 'GTag'],
@@ -89,10 +89,11 @@ const FILES = {
     ['    <button class="btn sm" type="button" data-win-switch="1">Show 24h</button>`;', '    ${w === 1 ? \'\' : \'<button class="btn sm" type="button" data-win-switch="1">Show 24h</button>\'}`;'],
   ],
   'js/app.js': [], 'js/game.js': [], 'js/charts.js': [], 'js/list.js': [], 'js/milestones-page.js': [], 'js/milestones.js': [], 'js/overview.js': [], 'js/pack.js': [], 'js/share.js': [],
-  'scripts/creator-page.mjs': [], 'scripts/site-data.mjs': [], 'scripts/indexnow.mjs': [],
-  'scripts/clean-history.mjs': [], 'scripts/units.mjs': [],
+  'scripts/creator-page.mjs': [['newest titles name Geometry Dash or something in it', 'newest titles name Geometry Dash or Gilla']], 'scripts/site-data.mjs': [], 'scripts/indexnow.mjs': [],
+  'scripts/clean-history.mjs': [], 'scripts/units.mjs': [], 'scripts/kept.mjs': [], 'scripts/most-viewed.mjs': [], 'scripts/new-lists.mjs': [["The views are YouTube's own count", "Videos that name Gilla aren't here: that's a game of its own. The views are YouTube's own count"]], 'scripts/tests/new-lists.test.mjs': [],
   'scripts/game.mjs': [],
   'scripts/lists.mjs': [
+    ['/geometry\\s?dash/i.test(text)', '/gorilla\\s?tag|\\bg\\s?tag\\b|\\bgilla/i.test(text)'],
     [/const GAMES = \[\n[\s\S]*?\n\];/, () => "const GAMES = [\n  ['{other-name}', '{other-path}', '{other-list}/', '{other-es}/'],\n  ['Terraria', '/terraria/', 'most-subscribed-terraria-youtubers/', 'es/youtubers-de-terraria/'],\n];"],
     ["WATCH_LIST = '',", "WATCH_LIST = 'geometry-dash-youtubers-to-watch/',"], [/^\/\/ \(WATCH_LIST and .*\n/m, ''],
     ["SMALL_LIST = '';", "SMALL_LIST = 'small-geometry-dash-youtubers/';"],
@@ -102,6 +103,8 @@ const FILES = {
     ['UPLOAD_GAMES = null;', 'UPLOAD_GAMES = { gilla: /gilla/i, gt: /gorilla\\s?tag|\\bg\\s?tag|gtag/i };'],
   ],
   'scripts/more-lists.mjs': [
+    ['and then uploaded about Geometry Dash again.', 'and then uploaded about Geometry Dash or Gilla again.'], ['Still uploading, without Geometry Dash in the titles', 'Still uploading, without Geometry Dash or Gilla in the titles'],
+    ['became known for Geometry Dash, or used to make videos about it.', 'became known for Geometry Dash or Gilla, or used to make videos about them.'], ['names it or something in it. We only see titles, so a video can still be about the game.', 'names them. We only see titles, so a video can still be about one of them.'],
     ['Everyone below uploaded in the last 30 days.', 'Everyone below uploaded in the last 30 days. Videos about Gilla count too.'],
     ['посвящено Geometry Dash или если он стал известен благодаря этой игре', 'посвящено Gorilla Tag или Gilla либо если он стал известен благодаря этим играм'],
   ],
@@ -136,6 +139,7 @@ const FILES = {
     ['(CLEAR ? clearHandled() : main())', "if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) (CLEAR ? clearHandled() : main())"], ["import path from 'node:path';", "import path from 'node:path';\nimport { pathToFileURL } from 'node:url';"],
   ],
   '.github/workflows/update-stats.yml': [
+    ['          BUDGET: 800 ', '          BUDGET: 500 '],
     ["- cron: '5 7 * * *'\n    - cron: '5 8 * * *'\n    - cron: '5 11 * * *'", "- cron: '35 7 * * *'\n    - cron: '35 8 * * *'\n    - cron: '35 11 * * *'"],
     ['    # GitHub\'s clock is UTC', '    # Half an hour after the first tracker on channelranks.com, which uses the same YouTube key.\n    # GitHub\'s clock is UTC'], ['(07:05 UTC = midnight PDT in summer, 08:05 UTC = midnight PST in winter)', '(07:35 UTC = after midnight PDT in summer, 08:35 UTC = after midnight PST in winter)'], ['(07:05 UTC in winter)', '(07:35 UTC in winter)'],
     ["        type: boolean\n        default: false\n\npermissions", "        type: boolean\n        default: false\n      import:\n        description: 'Make the list from backups/import-seed.json, or add the channels that are left in it'\n        type: boolean\n        default: false\n      limit:\n        description: 'With the one above: only this many of the biggest (empty: all that are left)'\n        type: string\n        default: ''\n\npermissions"],
@@ -160,12 +164,12 @@ const FILES = {
     [/      - name: Queue subscriber milestones\n[\s\S]*?(?=      - name: Look for new channels)/, ''], [/      - name: Count visitors \(private[\s\S]*?(?=      - name: Commit backup)/, ''], [/\n      - name: Install milestone card dependencies\n[\s\S]*$/, () => `
       # The steps above never stop the update, so without this nobody would see that one of them went wrong
       - name: Did everything work?
-        if: steps.discover.outcome == 'failure' || steps.import.outcome == 'failure'
+        if: steps.discover.outcome == 'failure' || steps.viewed.outcome == 'failure' || steps.import.outcome == 'failure'
         run: |
-          echo "::error::Tonight's numbers are published, no need to run it again. What went wrong: new channels (\${{ steps.discover.outcome }}), channels from the import list (\${{ steps.import.outcome || 'skipped' }})."
+          echo "::error::Tonight's numbers are published, no need to run it again. What went wrong: new channels (\${{ steps.discover.outcome }}), most viewed videos (\${{ steps.viewed.outcome }}), channels from the import list (\${{ steps.import.outcome || 'skipped' }})."
           exit 1
 `],
-    ['backups/drift.json bot/milestones-state.json index.html', 'backups/drift.json backups/import-report.json js/core.js index.html'],
+    ['backups/drift.json backups/most-viewed.json bot/milestones-state.json index.html', 'backups/drift.json backups/most-viewed.json backups/import-report.json js/core.js index.html'],
   ],
   'site.webmanifest': [['"GD Ranks"', '"GTag Ranks"']],
   'dabe202c539e21816916a0ae0517c850.txt': [],

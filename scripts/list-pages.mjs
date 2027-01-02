@@ -4,7 +4,7 @@
 //                                              sentence, the top 100, the biggest Shorts and long-video channels
 //   es/youtubers-de-gorilla-tag/             the same question in Spanish: the biggest Spanish-language channels
 //
-// The other lists are made in scripts/more-lists.mjs, with the helpers from here. Which lists there are, and who is on
+// The other lists are made in scripts/more-lists.mjs and scripts/new-lists.mjs, with the helpers from here. Which lists there are, and who is on
 // them, is in scripts/lists.mjs: every link to a list goes by that.
 // scripts/update-stats.mjs writes them every night, with the look and the number formats of the creator pages.
 // By hand:  node scripts/creator-page.mjs   (rebuilds these too)
@@ -12,8 +12,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { SITE_URL, WEBSITE, TYPE, esc, full, fmtSubs, dateText, newest, rankCreators, pageNames, breadcrumbs, top } from './creator-page.mjs';
-import { TOP_LIST, WATCH_LIST, SMALL_LIST, GILLA_LIST, STOPPED_LIST, SPANISH_LIST, RUSSIAN_LIST, available, isUploading, SOURCE, ytLogo, OTHER_TOPS } from './lists.mjs';
+import { TOP_LIST, WATCH_LIST, SMALL_LIST, GILLA_LIST, STOPPED_LIST, SPANISH_LIST, RUSSIAN_LIST, VIDEOS_LIST, NOW_LIST, PORTUGUESE_LIST, TOPICS, available, isUploading, SOURCE, ytLogo, OTHER_TOPS } from './lists.mjs';
 import { morePages } from './more-lists.mjs';
+import { newPages } from './new-lists.mjs';
+import { readKept } from './kept.mjs';
 // (more-lists.mjs imports this file as well, and is read first: it can use what's exported here inside its functions only)
 
 const SIZE = 100;
@@ -57,20 +59,23 @@ export const data = ({ title, url, at, lang, count, ordered = true }) => ({ '@ty
 // ── Links between the lists ───────────────────────────────
 // Every list: its address, the language it's in, its short name in the tracker's footer, and its name on the other lists
 const LISTS = [
-  [TOP_LIST, 'en', 'Top 100 most subscribed Gorilla Tag YouTubers', { en: 'Top 100 most subscribed Gorilla Tag YouTubers', es: 'Top 100 mundial de youtubers de Gorilla Tag', ru: 'Топ-100 ютуберов Gorilla Tag в мире' }],
-  [WATCH_LIST, 'en', 'YouTubers to watch', { en: 'Gorilla Tag YouTubers to watch', es: 'Youtubers de Gorilla Tag para ver ahora', ru: 'Каких ютуберов Gorilla Tag смотреть' }],
-  [SMALL_LIST, 'en', 'Small YouTubers', { en: 'Small Gorilla Tag YouTubers to watch', es: 'Youtubers pequeños de Gorilla Tag', ru: 'Небольшие каналы по Gorilla Tag' }],
-  [GILLA_LIST, 'en', 'Gilla YouTubers', { en: 'Gilla YouTubers', es: 'Youtubers de Gilla', ru: 'Ютуберы по Gilla' }],
-  [STOPPED_LIST, 'en', 'Who stopped uploading', { en: 'Gorilla Tag YouTubers who stopped uploading', es: 'Youtubers de Gorilla Tag que dejaron de subir videos', ru: 'Ютуберы Gorilla Tag, которые перестали выпускать видео' }],
-  [SPANISH_LIST, 'es', 'En español', { en: 'Youtubers de Gorilla Tag en español', es: 'Youtubers de Gorilla Tag en español', ru: 'Испаноязычные ютуберы Gorilla Tag' }],
-  [RUSSIAN_LIST, 'ru', 'На русском', { en: 'Русскоязычные ютуберы Gorilla Tag', es: 'Youtubers rusoparlantes de Gorilla Tag', ru: 'Русскоязычные ютуберы Gorilla Tag' }],
+  [TOP_LIST, 'en', 'Top 100 most subscribed Gorilla Tag YouTubers', { en: 'Top 100 most subscribed Gorilla Tag YouTubers', es: 'Top 100 mundial de youtubers de Gorilla Tag', ru: 'Топ-100 ютуберов Gorilla Tag в мире', pt: 'Top 100 mundial de youtubers de Gorilla Tag' }],
+  [VIDEOS_LIST, 'en', 'Most viewed videos', { en: 'Most viewed Gorilla Tag videos of all time', es: 'Los videos de Gorilla Tag más vistos', ru: 'Самые просматриваемые видео по Gorilla Tag', pt: 'Os vídeos de Gorilla Tag mais vistos' }],
+  [NOW_LIST, 'en', TOPICS?.short, { en: TOPICS?.h1, es: TOPICS?.es, ru: TOPICS?.ru, pt: TOPICS?.pt }],
+  [WATCH_LIST, 'en', 'YouTubers to watch', { en: 'Gorilla Tag YouTubers to watch', es: 'Youtubers de Gorilla Tag para ver ahora', ru: 'Каких ютуберов Gorilla Tag смотреть', pt: 'Youtubers de Gorilla Tag para ver agora' }],
+  [SMALL_LIST, 'en', 'Small YouTubers', { en: 'Small Gorilla Tag YouTubers to watch', es: 'Youtubers pequeños de Gorilla Tag', ru: 'Небольшие каналы по Gorilla Tag', pt: 'Youtubers pequenos de Gorilla Tag' }],
+  [GILLA_LIST, 'en', 'Gilla YouTubers', { en: 'Gilla YouTubers', es: 'Youtubers de Gilla', ru: 'Ютуберы, снимающие Gilla', pt: 'Youtubers de Gilla' }],
+  [STOPPED_LIST, 'en', 'Who stopped or came back', { en: 'Gorilla Tag YouTubers who stopped or came back', es: 'Youtubers de Gorilla Tag que dejaron de subir videos o volvieron', ru: 'Ютуберы Gorilla Tag, которые перестали выпускать видео или вернулись', pt: 'Youtubers de Gorilla Tag que pararam ou voltaram a postar' }],
+  [SPANISH_LIST, 'es', 'En español', { en: 'Youtubers de Gorilla Tag en español', es: 'Youtubers de Gorilla Tag en español', ru: 'Испаноязычные ютуберы Gorilla Tag', pt: 'Youtubers de Gorilla Tag em espanhol' }],
+  [PORTUGUESE_LIST, 'pt', 'Em português', { en: 'Youtubers de Gorilla Tag em português', es: 'Youtubers de Gorilla Tag en portugués', ru: 'Португалоязычные ютуберы Gorilla Tag', pt: 'Youtubers de Gorilla Tag em português' }],
+  [RUSSIAN_LIST, 'ru', 'На русском', { en: 'Русскоязычные ютуберы Gorilla Tag', es: 'Youtubers rusoparlantes de Gorilla Tag', ru: 'Русскоязычные ютуберы Gorilla Tag', pt: 'Youtubers de Gorilla Tag em russo' }],
 ];
-const MORE = { en: 'More lists', es: 'Más listas', ru: 'Другие списки' };
-const PAGE_IN = { es: { en: 'en inglés', ru: 'en ruso' }, ru: { en: 'на английском', es: 'на испанском' } };
+const MORE = { en: 'More lists', es: 'Más listas', ru: 'Другие списки', pt: 'Mais listas' };
+const PAGE_IN = { es: { en: 'en inglés', ru: 'en ruso', pt: 'en portugués' }, ru: { en: 'на английском', es: 'на испанском', pt: 'на португальском' }, pt: { en: 'em inglês', es: 'em espanhol', ru: 'em russo' } };
 // "More lists": the other lists there are. here: the address of the page it's on · lang: the language of that page.
 // English pages name a list in its own language, the others say which language it's in.
 export function otherLists(lists, up, here, lang = 'en') {
-  const links = LISTS.filter(([where]) => where !== here && lists.has(where)).map(([where, its, , name]) => `<li><a href="${up}${where}"${its === lang ? '' : ` hreflang="${its}"${lang === 'en' ? ` lang="${its}"` : ''}`}>${name[lang]}${PAGE_IN[lang]?.[its] ? ` (${PAGE_IN[lang][its]})` : ''}</a></li>`);
+  const links = LISTS.filter(([where]) => where !== here && lists.has(where)).map(([where, its, , name]) => `<li><a href="${up}${where}"${its === lang ? '' : ` hreflang="${its}"${lang === 'en' ? ` lang="${its}"` : ''}`}>${name[lang]}${PAGE_IN[lang]?.[its] && !/en portugués|em (espanhol|russo)$/.test(name[lang]) ? ` (${PAGE_IN[lang][its]})` : ''}</a></li>`);
   return links.length ? `<h2>${MORE[lang]}</h2>\n<ul class="lists">${links.join('\n')}</ul>` : '';
 }
 // The links in the footer of the tracker (index.html, between the LISTS markers)
@@ -156,6 +161,7 @@ const FORWARD = {
   en: ['Gorilla Tag YouTubers', 'The most subscribed Gorilla Tag YouTubers', ''],
   es: ['Youtubers de Gorilla Tag', 'Los youtubers de Gorilla Tag con más suscriptores', ' (en inglés)'],
   ru: ['Ютуберы Gorilla Tag', 'Ютуберы Gorilla Tag с наибольшим числом подписчиков', ' (на английском)'],
+  pt: ['Youtubers de Gorilla Tag', 'Os youtubers de Gorilla Tag com mais inscritos', ' (em inglês)'],
 };
 function forwardPage(where, lang) {
   const [title, text, note] = FORWARD[lang], to = '../'.repeat(where.split('/').length - 1) + TOP_LIST;
@@ -177,7 +183,7 @@ function forwardPage(where, lang) {
 // Writes every list into the site's folder. profiles: Map of channel id → what v/<channel id>.json has.
 // Returns [{ path, changed }] for the sitemap.
 export function writeListPages(site, creators, profiles = new Map()) {
-  const ranked = rankCreators(creators), names = pageNames(ranked), lists = available(ranked.filter((c) => names.has(c.channelId)), profiles), ctx = { ranked, names, lists, profiles }, out = [];
+  const ranked = rankCreators(creators), names = pageNames(ranked), kept = readKept(), lists = available(ranked.filter((c) => names.has(c.channelId)), profiles, kept), ctx = { ranked, names, lists, profiles, kept }, out = [];
   const fileOf = (where) => path.join(site, where, 'index.html'), read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
   const write = (where, html) => {
     const file = fileOf(where), old = read(file);
@@ -186,11 +192,11 @@ export function writeListPages(site, creators, profiles = new Map()) {
   };
   if (lists.has(TOP_LIST)) write(TOP_LIST, mostSubscribedPage(ctx));
   if (lists.has(SPANISH_LIST)) write(SPANISH_LIST, spanishPage(ctx));
-  for (const [where, html] of morePages(ctx)) write(where, html);
+  for (const [where, html] of [...morePages(ctx), ...newPages(ctx)]) write(where, html);
   const made = new Set(out.map((p) => p.path)), known = [...profiles.values()].some((p) => p?.videos?.length);
   // (some lists are made from the profiles: when those couldn't be read, their pages stay as they are)
   if (made.has(TOP_LIST)) for (const [where, lang] of LISTS) {
-    if (!where || made.has(where) || (!known && [WATCH_LIST, SMALL_LIST, GILLA_LIST].includes(where))) continue;
+    if (!where || made.has(where) || (!known && [WATCH_LIST, SMALL_LIST, GILLA_LIST, NOW_LIST].includes(where))) continue;
     const old = read(fileOf(where));
     if (old && !/http-equiv="refresh"/.test(old)) { fs.writeFileSync(fileOf(where), forwardPage(where, lang)); console.log(`${where}: not enough creators any more, it goes to the top list now`); }
   }

@@ -11,7 +11,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TOP_LIST, SPANISH_LIST, WATCH_LIST, RUSSIAN_LIST, GILLA_LIST, STOPPED_LIST, SMALL_LIST, isSpanish, isRussian, available, SOURCE, ytLogo, otherGames } from './lists.mjs';
+import { TOP_LIST, SPANISH_LIST, WATCH_LIST, RUSSIAN_LIST, GILLA_LIST, STOPPED_LIST, SMALL_LIST, VIDEOS_LIST, NOW_LIST, PORTUGUESE_LIST, TOPICS, NOT_LISTED, isSpanish, isRussian, isPortuguese, available, cameBack, returned, movedAway, SOURCE, ytLogo, otherGames } from './lists.mjs';
+import { readKept, BACKUPS } from './kept.mjs';
 
 export const SITE_URL = 'https://channelranks.com/gorilla-tag/';
 export const CHANNEL_ID = /^UC[\w-]{22}$/;
@@ -106,7 +107,7 @@ table{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:
 @media(max-width:540px){td,th{padding:9px 8px}td:last-child,th:last-child{padding-right:14px}tbody th,td:first-child{padding-left:14px}thead th{white-space:nowrap}.vids a,.vids div{display:block}.vids b,.vids span{display:block}.cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,9em),1fr))}.v{font-size:20px}h1{font-size:23px}.id img{width:72px;height:72px}}
 @media(max-width:420px){td,th{padding:9px 7px;font-size:13.5px}thead th{font-size:12px}}`;
 
-const LOCALE = { es: 'es_LA', ru: 'ru_RU' };        // (for link previews)
+const LOCALE = { es: 'es_LA', ru: 'ru_RU', 'pt-BR': 'pt_BR' };        // (for link previews)
 // Everything above the page's own content: what search engines and link previews read, the look, and what this site is.
 // up: the way to the site's folder · page: what the visitor counting calls this page (at most 16 characters, see
 // js/visits.js) · id: the channel it's about · robots: 'noindex' keeps a page out of search engines
@@ -133,8 +134,8 @@ ${CSS}${css}
 }
 // The whole of channelranks.com, which every page belongs to: the same name and @id as on the front page
 export const WEBSITE = { '@type': 'WebSite', '@id': 'https://channelranks.com/#website', name: 'ChannelRanks', url: 'https://channelranks.com/' };
-// Where a page is on the site, for search engines: the tracker, then All creators, then the creator
-export const breadcrumbs = (...steps) => ({ '@type': 'BreadcrumbList', itemListElement: [['Gorilla Tag', SITE_URL], ...steps].map(([name, item], i) => ({ '@type': 'ListItem', position: i + 1, name, item })) });
+// Where a page is on the site, for search engines: the front page, the tracker, then All creators, then the creator
+export const breadcrumbs = (...steps) => ({ '@type': 'BreadcrumbList', itemListElement: [['ChannelRanks', WEBSITE.url], ['Gorilla Tag', SITE_URL], ...steps].map(([name, item], i) => ({ '@type': 'ListItem', position: i + 1, name, item })) });
 
 // ── One creator ───────────────────────────────────────────
 const gain = (n) => (n > 0 ? `<b class="up">${fmtG(n)}</b>` : n < 0 ? `<b class="down">${fmtG(n)}</b>` : fmtG(n));
@@ -198,7 +199,8 @@ const plain = (c) => String(c.name || '').normalize('NFKC').replace(/\p{Cs}/gu, 
 // ('' when it's only a code such as "tlh", which YouTube has for some channels)
 const languageOf = (c) => { const l = (c.language || 'English').trim(); return /^[a-z]{2,3}(-|$)/.test(l) ? '' : l; };
 // A page with nothing to see: the channel is gone or has no public videos. It stays, but not for search engines.
-const isEmpty = (c) => isGone(c) || c.videoCount === 0;
+// (or it isn't a YouTuber of this game: see NOT_LISTED in lists.mjs)
+const isEmpty = (c) => isGone(c) || c.videoCount === 0 || NOT_LISTED.has(c.channelId);
 const YEAR = 365 * 864e5;
 
 // What a creator makes, since when and the last upload, in words: different on every page. Never a video's title: here it
@@ -208,7 +210,20 @@ function about(c, p) {
   const since = p.createdAt ? `, on YouTube since ${new Date(p.createdAt).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}` : '';
   const count = c.videoCount == null ? '' : c.videoCount ? `, with ${plural(c.videoCount, 'public video')}` : ', with no public videos right now';
   const last = c.lastUploadAt, latest = last ? ` Its last upload was on ${long(last)}${c.fetchedAt - last > YEAR ? ', more than a year ago' : ''}.` : '';
-  return `${isGone(c) ? 'It was' : "It's"} ${/^(?!uk)[aeiou]/i.test(kind) ? 'an' : 'a'} ${esc(kind)}${since}${count}.${c.videoCount === 0 ? '' : latest}`;
+  // a break of a year or more: what somebody who asks "what happened to …" wants to know first. Only the dates, never a reason
+  const back = isGone(c) || !c.videoCount ? null : cameBack(p.videos, c.fetchedAt), my = (t) => new Date(t).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const again = back ? ` It uploaded again in ${my(back[1])}, after more than a year without a new public video (the one before that is still online is from ${my(back[0])}).` : movedAway(c, p.videos) && !isGone(c) ? ` It still uploads, but none of its ${p.videos.length} newest titles name Gorilla Tag or Gilla.` : '';
+  return `${isGone(c) ? 'It was' : "It's"} ${/^(?!uk)[aeiou]/i.test(kind) ? 'an' : 'a'} ${esc(kind)}${since}${count}.${c.videoCount === 0 ? '' : latest + again}`;
+}
+// What changed in the last weeks: the rank, and subscriber milestones with the day the number first showed here. milestones: [[count, day], …]
+function news(c, h, rank, milestones) {
+  if (isGone(c)) return '';
+  const day = (d) => new Date(d).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' }), out = [];
+  const list = h?.rank || [], from = Math.max(0, list.length - 29), k = list.findIndex((r, i) => i >= from && r != null), was = list[k], days = list.length - 1 - k;
+  if (was != null && days >= 7 && was !== rank) out.push(`${days} days ago it was #${full(was)}, now it's #${full(rank)}.`);
+  const reached = [...milestones].sort((a, b) => b[0] - a[0])[0];
+  if (reached && c.subscribers >= reached[0]) out.push(`It reached ${fmtSubs(reached[0]).replace(/\.0+(?=[KM])/, '').replace(/(\.\d*[1-9])0+(?=[KM])/, '$1')} subscribers on ${day(reached[1])}.`);
+  return out.join(' ');
 }
 
 // The tracker's styles and scripts, fetched ahead once a creator's page is ready, so its main button opens faster. Not for
@@ -225,13 +240,14 @@ const AHEAD = (() => {
 // c: the creator with stats and picture · name: the page's own name (pageNames) · near: [{ name, title, subscribers }]
 // similar creators, alike: the same kind and language too · profile: what v/<channel id>.json has (handle, channel
 // start, recent videos); may be missing · twin: another creator has the same name · lists: the ones there are (lists.mjs)
-export function creatorPage({ c, name, rank, total, near = [], alike = false, profile, twin = false, lists = new Map() }) {
+// milestones: [[subscribers, day], …] of the last weeks
+export function creatorPage({ c, name, rank, total, near = [], alike = false, profile, twin = false, lists = new Map(), milestones = [] }) {
   const p = profile || {}, url = SITE_URL + 'c/' + name, yt = ytLink(c), all = full(total), called = plain(c), shown = String(c.name || '').trim() || called, gone = isGone(c), has = gone ? 'had' : 'has';
   const at = p.handle || (/youtube\.com\/(@[^/?#\s]+)/i.exec(c.url || '') || [])[1] || '';
   let handle = at; try { handle = decodeURIComponent(at); } catch { /* a stray %: show it as it is */ }
   const also = (KNOWN_AS[c.channelId] || []).filter((n) => ![shown, handle.slice(1)].some((x) => x.toLowerCase() === n.toLowerCase()));   // (not the name or handle it has now)
   const windows = WINDOWS.filter(([d]) => c[`subGrowth${d}d`] != null || c[`viewGrowth${d}d`] != null);
-  const recent = (c.videoCount === 0 ? [] : p.videos || []).filter((v) => v?.[0]).slice(0, 5);
+  const recent = (c.videoCount === 0 ? [] : p.videos || []).filter((v) => v?.[0]).slice(0, 10);
   const newVideos = recent[0]?.[2] && (c.fetchedAt || 0) - recent[0][2] > YEAR ? 'Latest videos' : 'Recent videos';
 
   // The title: with the @handle when the name alone doesn't say who it is (two have it, or it has no Latin letters),
@@ -275,8 +291,10 @@ ${windows.some(([d]) => viewsLost(c, p.history, d)) ? '<p class="m">Videos were 
   const others = link(TOP_LIST, 'Most subscribed Gorilla Tag YouTubers') + link(WATCH_LIST, 'Gorilla Tag YouTubers to watch')
     + (lists.get(SMALL_LIST)?.includes(c) ? link(SMALL_LIST, 'Small Gorilla Tag YouTubers to watch') : '')
     + (lists.get(GILLA_LIST)?.slice(0, 100).includes(c) ? link(GILLA_LIST, 'Gilla YouTubers') : '')
-    + (lists.get(STOPPED_LIST)?.slice(0, 50).includes(c) && !OWN[c.channelId] ? link(STOPPED_LIST, 'Gorilla Tag YouTubers who stopped uploading') : '')
-    + (isSpanish(c) ? link(SPANISH_LIST, 'Youtubers de Gorilla Tag en español', 'es') : isRussian(c) ? link(RUSSIAN_LIST, 'Ютуберы Gorilla Tag на русском', 'ru') : '');
+    + ((lists.get(STOPPED_LIST)?.slice(0, 50).includes(c) || returned(p.videos, c.fetchedAt)) && !gone && !OWN[c.channelId] ? link(STOPPED_LIST, 'Gorilla Tag YouTubers who stopped or came back') : '')
+    + (isSpanish(c) ? link(SPANISH_LIST, 'Youtubers de Gorilla Tag en español', 'es') : isRussian(c) ? link(RUSSIAN_LIST, 'Ютуберы Gorilla Tag на русском', 'ru') : isPortuguese(c) ? link(PORTUGUESE_LIST, 'Youtubers de Gorilla Tag em português', 'pt') : '')
+    + (lists.get(VIDEOS_LIST)?.includes(c) ? link(VIDEOS_LIST, 'Most viewed Gorilla Tag videos of all time') : '')
+    + (lists.get(NOW_LIST)?.includes(c) ? link(NOW_LIST, TOPICS?.h1) : '');
   // who it is and the main facts in one sentence, with the full numbers and their date: what search engines and AI
   // answers can quote. (Without any videos nothing shows what the channel is about, so it isn't called a YouTuber.)
   const numbers = `${plural(c.subscribers, 'subscriber')}${c.totalViews ? ` and ${plural(c.totalViews, 'view')}` : ''}${c.fetchedAt ? ` as of ${dateText(c.fetchedAt, 'en-US', 'long')}` : ''}, #${full(rank)} of the ${all}`;
@@ -290,13 +308,14 @@ ${windows.some(([d]) => viewsLost(c, p.history, d)) ? '<p class="m">Videos were 
 ${handle || also.length ? `<p class="m">${[esc(handle), also.length && `also known as ${esc(also.join(' and '))}`].filter(Boolean).join(' · ')}</p>` : ''}
 <p class="tags"><span>${TYPE[c.type] || TYPE.regular}</span>${l && `<span>${esc(l)}</span>`}${UPLOADS[c.uploading] && !gone && !(c.uploading === 'no' && c.uploads28d) ? `<span>${UPLOADS[c.uploading]}</span>` : c.uploading === 'no' && c.movedOn && !gone ? '<span>Moved on to other videos</span>' : ''}${gone ? '<span class="x">Unavailable</span>' : ''}</p></div></div>
 <p class="say">${say}</p>
-<p class="say">${about(c, p)}</p>
+<p class="say">${[about(c, p), news(c, p.history, rank, milestones)].filter(Boolean).join(' ')}</p>
 ${gone ? `<p class="note">YouTube can't find this channel${c.goneSince ? ` since ${dateText(c.goneSince)}` : ''} (deleted, terminated or hidden). The numbers are from before that.</p>\n` : ''}<dl class="cards">
 ${cards}
 </dl>
 ${isEmpty(c) ? '' : graph(p.history, `../#c=${esc(c.channelId)}`)}<p class="btns"><a class="btn p" href="../#c=${esc(c.channelId)}">See graphs &amp; compare<span aria-hidden="true"> →</span></a>${gone ? '' : `<a class="btn" href="${esc(yt)}">Open on YouTube</a>`}</p>
 ${growth}${videos}${similar}${others}<a class="more" href="./">All ${all} creators<span aria-hidden="true"> →</span></a>
-<footer>${ytLogo('../')}${SOURCE.en} Growth and averages are worked out here from YouTube's numbers. YouTube rounds subscriber counts, so small changes can take a few days to show. ${COUNTED} ${otherGames()}</footer>
+<a class="more" href="../higher-or-lower/">Today's game: who has more subscribers?<span aria-hidden="true"> →</span></a>
+<footer>${ytLogo('../')}${SOURCE.en} Growth and averages are worked out here from YouTube's numbers. YouTube rounds subscriber counts, so small changes can take a few days to show. ${COUNTED} <a href="/">All of ChannelRanks</a>. ${otherGames()}</footer>
 </main></body></html>
 `;
 }
@@ -315,7 +334,7 @@ export function allCreatorsPage(ranked, names, lists = new Map()) {
   const all = full(ranked.length), url = SITE_URL + 'c/', biggest = ranked[0], size = 100;
   const title = `List of all ${all} Gorilla Tag YouTubers: names and ranks`;
   const desc = `Every Gorilla Tag YouTuber in the tracker, starting with ${biggest.name} (${fmtSubs(biggest.subscribers)} subscribers): rank, subscribers and a page ${ranked.some((c) => c.subGrowth1d != null || c.subGrowth7d != null) ? 'with daily growth ' : ''}for each of them.`;
-  const links = [[TOP_LIST, 'most subscribed'], [WATCH_LIST, 'YouTubers to watch'], [SMALL_LIST, 'small YouTubers to watch'], [GILLA_LIST, 'Gilla YouTubers'], [STOPPED_LIST, 'who stopped uploading'], [SPANISH_LIST, 'en español', 'es'], [RUSSIAN_LIST, 'на русском', 'ru']]
+  const links = [[TOP_LIST, 'most subscribed'], [WATCH_LIST, 'YouTubers to watch'], [SMALL_LIST, 'small YouTubers to watch'], [GILLA_LIST, 'Gilla YouTubers'], [VIDEOS_LIST, 'most viewed videos'], [NOW_LIST, TOPICS?.small], [STOPPED_LIST, 'who stopped or came back'], [SPANISH_LIST, 'en español', 'es'], [RUSSIAN_LIST, 'на русском', 'ru'], [PORTUGUESE_LIST, 'em português', 'pt']]
     .filter(([where]) => lists.has(where)).map(([where, text, lang]) => `<a class="in" href="../${where}"${lang ? ` hreflang="${lang}" lang="${lang}"` : ''}>${text}</a>`);
   const ld = [{ '@type': 'CollectionPage', '@id': url, url, name: title, isPartOf: WEBSITE, mainEntity: { '@type': 'ItemList', name: 'Gorilla Tag YouTubers by subscribers', numberOfItems: ranked.length, itemListOrder: 'https://schema.org/ItemListOrderDescending' } }, breadcrumbs(['All creators', url])];
   const row = (c, rank) => { const name = names.get(c.channelId), text = `<i>${full(rank)}</i><b>${esc(c.name)}</b><span>${fmtSubs(c.subscribers)}</span>`; return `<li>${name ? `<a href="${name}">${text}</a>` : `<div>${text}</div>`}`; };
@@ -353,7 +372,10 @@ export function writeCreatorPages(dir, creators, profiles = new Map()) {
   const withPage = ranked.filter((c) => names.has(c.channelId));
   const plainName = (c) => plain(c).toLowerCase(), called = new Map();
   for (const c of withPage) called.set(plainName(c), (called.get(plainName(c)) || 0) + 1);
-  const lists = available(ranked, profiles), place = new Map(ranked.map((c, i) => [c, i])), kinds = new Map();
+  const kept = readKept(), reached = new Map();
+  // (made just before the pages. Without it they only miss the milestones)
+  try { for (const [id, count, day] of JSON.parse(fs.readFileSync(path.join(BACKUPS, '..', 'data', 'milestones.json'), 'utf8')).events || []) { if (!reached.has(id)) reached.set(id, []); reached.get(id).push([count, day]); } } catch { /* none yet */ }
+  const lists = available(ranked, profiles, kept), place = new Map(ranked.map((c, i) => [c, i])), kinds = new Map();
   // Who to show as similar: the same kind (Shorts or longform) and language, when there are enough of those. Never the empty ones.
   const shown = withPage.filter((c) => !isEmpty(c)), kind = (c) => `${c.type === 'shorts'} ${languageOf(c).toLowerCase()}`;
   for (const c of shown) { if (!kinds.has(kind(c))) kinds.set(kind(c), []); kinds.get(kind(c)).push(c); }
@@ -374,7 +396,7 @@ export function writeCreatorPages(dir, creators, profiles = new Map()) {
     const same = (kinds.get(kind(c)) || []).filter((n) => n !== c), alike = languageOf(c) !== '' && same.length >= 6, from = alike ? same : shown.filter((n) => n !== c);
     const k = from.findIndex((n) => place.get(n) > i), start = Math.max(0, Math.min((k < 0 ? from.length : k) - 3, from.length - 6));
     const near = from.slice(start, start + 6).map((n) => ({ name: names.get(n.channelId), title: n.name || plain(n), subscribers: n.subscribers }));
-    const html = creatorPage({ c, name, rank: i + 1, total: ranked.length, near, alike, profile: profiles.get(c.channelId), twin: called.get(plainName(c)) > 1, lists });
+    const html = creatorPage({ c, name, rank: i + 1, total: ranked.length, near, alike, profile: profiles.get(c.channelId), twin: called.get(plainName(c)) > 1, lists, milestones: reached.get(c.channelId) });
     out.push({ path: 'c/' + name, changed: write(name, html), hide: isEmpty(c), read: c.fetchedAt });
   });
   // A page nobody has any more: when its creator only got another handle it leads to the new page, otherwise it goes

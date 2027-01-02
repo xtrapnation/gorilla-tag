@@ -39,7 +39,7 @@ concurrency: update-stats    # never run two at once
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 47
     steps:
       - uses: actions/checkout@v5
         with:
@@ -105,6 +105,16 @@ jobs:
           HANDLED_PATH: ${{ runner.temp }}/handled-suggestions.json
           SEARCH: ${{ github.event.inputs.search == 'true' && '1' || '' }}
 
+      - name: Most viewed videos of all time (the page is made from it in the next update)
+        id: viewed
+        if: steps.gate.outputs.skip != 'true'
+        continue-on-error: true          # never blocks the stats update
+        timeout-minutes: 12
+        run: node scripts/most-viewed.mjs
+        env:
+          YT_API_KEY: ${{ secrets.YT_API_KEY }}
+          BUDGET: 500                    # YouTube units a night. All trackers together have 10,000 a day
+
       - name: Commit backup + page
         if: steps.gate.outputs.skip != 'true'
         run: |
@@ -112,10 +122,10 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # last night's sitemap, for "Ping search engines" below: clean-history.mjs takes it out of the history
           git show HEAD:sitemap.xml > "$RUNNER_TEMP/sitemap-before.xml" || echo "No sitemap from before"
-          for f in backups/tracker-data.json backups/history.json backups/avatars.json backups/highlights.json backups/view-fixes.json backups/auto-changes.json backups/candidates.json backups/quota.json backups/drift.json backups/import-report.json js/core.js index.html sitemap.xml; do if [ -f "$f" ]; then git add "$f"; fi; done
+          for f in backups/tracker-data.json backups/history.json backups/avatars.json backups/highlights.json backups/view-fixes.json backups/auto-changes.json backups/candidates.json backups/quota.json backups/drift.json backups/most-viewed.json backups/import-report.json js/core.js index.html sitemap.xml; do if [ -f "$f" ]; then git add "$f"; fi; done
           if [ -d c ]; then git add -A c; fi   # creator pages (new, changed and removed)
           # the lists with an address of their own (scripts/lists.mjs). One that isn't there (yet) is skipped.
-          for d in most-subscribed-gorilla-tag-youtubers gorilla-tag-youtubers-to-watch gilla-youtubers higher-or-lower gorilla-tag-youtubers-who-stopped small-gorilla-tag-youtubers es ru; do
+          for d in most-subscribed-gorilla-tag-youtubers gorilla-tag-youtubers-to-watch gilla-youtubers higher-or-lower gorilla-tag-youtubers-who-stopped small-gorilla-tag-youtubers most-viewed-gorilla-tag-videos gorilla-tag-mod-youtubers es ru pt; do
             if [ -d "$d" ]; then git add -A "$d" || echo "Nothing in $d/ to add"; fi
           done
           if [ -d v ]; then git add -A v; fi   # creator profile extras: banner, recent videos, own history
@@ -165,7 +175,7 @@ jobs:
 
       # The steps above never stop the update, so without this nobody would see that one of them went wrong
       - name: Did everything work?
-        if: steps.discover.outcome == 'failure' || steps.import.outcome == 'failure'
+        if: steps.discover.outcome == 'failure' || steps.viewed.outcome == 'failure' || steps.import.outcome == 'failure'
         run: |
-          echo "::error::Tonight's numbers are published, no need to run it again. What went wrong: new channels (${{ steps.discover.outcome }}), channels from the import list (${{ steps.import.outcome || 'skipped' }})."
+          echo "::error::Tonight's numbers are published, no need to run it again. What went wrong: new channels (${{ steps.discover.outcome }}), most viewed videos (${{ steps.viewed.outcome }}), channels from the import list (${{ steps.import.outcome || 'skipped' }})."
           exit 1

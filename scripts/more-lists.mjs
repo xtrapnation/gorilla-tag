@@ -4,7 +4,8 @@
 //                 long videos and 25 with Shorts
 //   small         active channels under 10,000 subscribers whose new videos get the most views, in the same two kinds
 //   gilla         the biggest YouTubers making Gilla videos (Gorilla Tag only)
-//   stopped       the biggest channels whose last video is more than a year old, and the month it's from
+//   stopped       the biggest channels whose last video is more than a year old, and the month it's from. Also the ones that
+//                 made a new video after a year or more, and the ones that still upload, but nothing about the game
 //   russian       the biggest Russian-language channels, in Russian
 //
 // scripts/list-pages.mjs writes them every night together with its own. The two files import each other, so nothing
@@ -12,12 +13,12 @@
 
 import { SITE_URL, esc, full, fmtN, fmtSubs, dateText, newest, breadcrumbs, top, OWN, TYPE } from './creator-page.mjs';
 import { LIST_PAGE_CSS, inWords, rows, table, data, otherLists } from './list-pages.mjs';
-import { WATCH_LIST, GILLA_LIST, STOPPED_LIST, RUSSIAN_LIST, SOURCE, ytLogo, OTHER_TOPS, SMALL_LIST, GAME_WORDS_ARE, aboutTheGame, stillAboutIt, aboutGilla, isUploading } from './lists.mjs';
+import { WATCH_LIST, GILLA_LIST, STOPPED_LIST, RUSSIAN_LIST, SOURCE, ytLogo, OTHER_TOPS, SMALL_LIST, GAME_WORDS_ARE, NOT_LISTED, aboutTheGame, stillAboutIt, aboutGilla, isUploading, returned, movedAway } from './lists.mjs';
 
 const SIZE = 100, WATCH_SIZE = 25, STOPPED_SIZE = 50;
 
 // What's in the column k (a video, or the date of the last one) goes under the channel's name on phones
-const VIDEO_CSS = `
+export const VIDEO_CSS = `
 tbody th{width:42%}td.k{width:57%;white-space:normal;font-size:14px;line-height:1.4}.k a{color:var(--a);overflow-wrap:anywhere}.k a:hover{text-decoration:underline}.k span{display:block;font-size:13px;margin-top:2px}`, UNDER_CSS = `
 @media(max-width:620px){tr{display:grid;grid-template-columns:40px 1fr auto}.k a{display:inline-block;padding:4px 0}.k span{margin-top:-2px}td:first-child,thead th:first-child,tbody th{width:auto}tbody td{padding-top:15px}tbody th{padding-bottom:2px}tr .k{grid-column:2/4;width:auto;border:0;padding:2px 9px 11px 56px}thead th{padding-bottom:0}thead .k{padding-left:9px}}
 @media(max-width:380px){tr{grid-template-columns:38px 1fr auto}tbody td{padding-top:11px}tr .k{padding:2px 6px 11px 42px}thead .k{padding-left:6px}}`;
@@ -25,14 +26,14 @@ tbody th{width:42%}td.k{width:57%;white-space:normal;font-size:14px;line-height:
 const who = (c) => `<b>${esc(c.name)}</b>`;
 const month = (at) => new Date(at).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 // "A (1), B (2) and C (3)", also when there are only one or two
-const inARow = (items, and = 'and') => (items.length > 1 ? `${items.slice(0, -1).join(', ')} ${and} ${items.at(-1)}` : items.join(''));
+export const inARow = (items, and = 'and') => (items.length > 1 ? `${items.slice(0, -1).join(', ')} ${and} ${items.at(-1)}` : items.join(''));
 // The two lists with a video: it's the first column after the subscribers, and stays on phones
 const VIDEO = { keep: [0] };
-const withVideo = (heading, list, link, cell) => table(['#', 'Channel', 'Subscribers', heading], rows(list, link, (c) => [cell(c)], VIDEO), VIDEO);
-const videoCell = ([id, title, at], extra = '') => `<a href="https://www.youtube.com/watch?v=${esc(id)}">${esc(title)}</a><span>${dateText(at)}${extra}</span>`;
+export const withVideo = (heading, list, link, cell) => table(['#', 'Channel', 'Subscribers', heading], rows(list, link, (c) => [cell(c)], VIDEO), VIDEO);
+export const videoCell = ([id, title, at], extra = '') => `<a href="https://www.youtube.com/watch?v=${esc(id)}">${esc(title)}</a><span>${dateText(at)}${extra}</span>`;
 
 // Under every list in English
-const ending = ({ up, total, lists, here, missing = true }) => `${missing ? `<p>Is somebody missing? <a class="in" href="${up}#suggest">Suggest a channel</a>.</p>
+export const ending = ({ up, total, lists, here, missing = true }) => `${missing ? `<p>Is somebody missing? <a class="in" href="${up}#suggest">Suggest a channel</a>.</p>
 ` : ''}<p class="btns"><a class="btn p" href="${up}">Open the tracker<span aria-hidden="true"> →</span></a><a class="btn" href="${up}c/">All ${full(total)} creators</a></p>
 ${otherLists(lists, up, here, 'en')}
 <footer>${ytLogo(up)}${SOURCE.en} YouTube rounds subscriber counts. Visits are counted without personal data: <a href="${up}#what-we-count">what we count</a>. ${OTHER_TOPS.en}</footer>
@@ -101,19 +102,27 @@ ${ending({ up, total: ranked.length, lists, here: GILLA_LIST })}`;
 
 // ── Stopped uploading ─────────────────────────────────────
 // (only the date: never why somebody stopped, and nothing about their life. We don't know, and it's not ours to say.)
-export function stoppedPage({ ranked, names, lists }, stopped) {
+export function stoppedPage({ ranked, names, lists, profiles }, stopped) {
   const list = stopped.filter((c) => !OWN[c.channelId]).slice(0, STOPPED_SIZE), at = newest(ranked), url = SITE_URL + STOPPED_LIST, up = '../', link = (c) => `${up}c/${names.get(c.channelId)}`, [a, ...more] = list.slice(0, 3);
   // month and year are enough, and a full date would leave too little room for the names on phones
   const last = (c) => new Date(c.lastUploadAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
-  const h1 = 'Gorilla Tag YouTubers who stopped uploading', title = 'Gorilla Tag YouTubers Who Quit or Stopped Uploading';
+  const when = (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }), others = ranked.filter((c) => names.has(c.channelId) && !OWN[c.channelId] && !NOT_LISTED.has(c.channelId) && !(c.goneChecks >= 2));
+  const videos = (c) => profiles?.get(c.channelId)?.videos, back = others.map((c) => [c, returned(videos(c), at)]).filter(([, b]) => b), breaks = new Map(back), again = back.map(([c]) => c).slice(0, 25), moved = others.filter((c) => movedAway(c, videos(c))).slice(0, 25);
+  const h1 = 'Gorilla Tag YouTubers who stopped uploading', title = `Gorilla Tag YouTubers Who Quit${again.length > 2 ? ', Stopped or Came Back' : ' or Stopped Uploading'}`;
   const desc = `The biggest Gorilla Tag YouTubers without a new video for a year or more, and when their last one was: ${list.slice(0, 3).map((c) => `${c.name} (${last(c)})`).join(', ')}.`;
   const ld = [data({ title, url, at, lang: 'en', count: list.length }), breadcrumbs(['Who stopped uploading', url])];
-  return `${top({ title, short: h1, desc, url, type: 'website', ld, css: LIST_PAGE_CSS + UNDER_CSS, total: ranked.length, page: 'stopped', up })}<h1>${h1}</h1>
-<p class="say">As of ${dateText(at, 'en-US', 'long')}, the biggest Gorilla Tag channel that stopped uploading is ${who(a)}, with ${inWords(a.subscribers, 'million')} subscribers: its last video is from ${month(a.lastUploadAt)}.${more.length ? ` After that come${more.length > 1 ? '' : 's'} ${inARow(more.map((c) => `${who(c)} (${month(c.lastUploadAt)})`))}.` : ''} No channel below has a new video from the last year.</p>
-${table(['#', 'Channel', 'Subscribers', 'Last video', 'Type'], rows(list, link, (c) => [last(c), TYPE[c.type] || TYPE.regular], { keep: [0] }), { keep: [0] })}
-<h2>How this list works</h2>
-<p>These are the ${list.length} biggest Gorilla Tag YouTubers in the tracker whose newest public video is more than a year old. We only see the date. Whether somebody quit for good, is taking a break or went on with another channel, we can't tell, and some of these are second channels of people who still upload.</p>
-<p>A channel that uploads again leaves the list by itself. Quiet channels are checked once a week, so that can take a few days.</p>
+  return `${top({ title, short: h1, desc, url, type: 'website', ld, css: LIST_PAGE_CSS + UNDER_CSS + '\nh2+p{margin-bottom:10px}', total: ranked.length, page: 'stopped', up })}<h1>${h1}</h1>
+<p class="say">As of ${dateText(at, 'en-US', 'long')}, the biggest Gorilla Tag channel that stopped uploading is ${who(a)}, with ${inWords(a.subscribers, 'million')} subscribers: its last video is from ${month(a.lastUploadAt)}.${more.length ? ` After that come${more.length > 1 ? '' : 's'} ${inARow(more.map((c) => `${who(c)} (${month(c.lastUploadAt)})`))}.` : ''} No channel in the first list has a new video from the last year. Some are second channels of people who still upload.</p>
+${again.length > 2 || moved.length > 4 ? `<p class="go">Or go to: ${[again.length > 2 && '<a class="in" href="#back">who came back</a>', moved.length > 4 && '<a class="in" href="#moved">who uploads without naming the game</a>'].filter(Boolean).join(', ')}.</p>\n` : ''}${table(['#', 'Channel', 'Subscribers', 'Last video', 'Type'], rows(list, link, (c) => [last(c), TYPE[c.type] || TYPE.regular], { keep: [0] }), { keep: [0] })}
+${again.length > 2 ? `<h2 id="back">A new video after a year or more</h2>
+<p>These went at least a year without a new public video, and then uploaded about Gorilla Tag or Gilla again. The biggest is ${who(again[0])}: nothing new after ${month(breaks.get(again[0])[0])}, and a new video in ${month(breaks.get(again[0])[1])}.</p>
+${table(['#', 'Channel', 'Subscribers', 'Silent', 'Last video'], rows(again, link, (c) => [breaks.get(c).map(when).join(' to '), last(c)], { keep: [0] }), { keep: [0] })}
+` : ''}${moved.length > 4 ? `<h2 id="moved">Still uploading, without Gorilla Tag or Gilla in the titles</h2>
+<p>These channels became known for Gorilla Tag or Gilla, or used to make videos about them. They uploaded in the last 28 days, but none of their newest titles, up to 15, names them. We only see titles, so a video can still be about one of them.</p>
+${table(['#', 'Channel', 'Subscribers', 'Last video', 'Type'], rows(moved, link, (c) => [last(c), TYPE[c.type] || TYPE.regular], { keep: [0] }), { keep: [0] })}
+` : ''}<h2>How this list works</h2>
+<p>The first list has the ${list.length} biggest Gorilla Tag YouTubers in the tracker whose newest public video is more than a year old. We only see the date. Whether somebody quit for good, is taking a break or went on with another channel, we can't tell.</p>
+${again.length > 2 ? '<p>The ones with a new video had it in the last 180 days, about the game, with a gap of more than a year among the newest videos that can still be seen. Videos that were deleted or hidden since then look like a gap too.</p>\n' : ''}<p>A channel that uploads again leaves the first list by itself. Quiet channels are checked once a week, so that can take a few days.</p>
 ${ending({ up, total: ranked.length, lists, here: STOPPED_LIST })}`;
 }
 
