@@ -490,13 +490,7 @@ function snapshotFor(history, today, n) {
 // The page as it arrives (search engines read this, and visitors see it until the script has the list) shows the
 // same rows and numbers the script draws a moment later, so nothing changes on screen when it takes over. Keep
 // these in step with rowHtml and renderTable (js/list.js), renderKpis and renderMovers (js/overview.js).
-function tier(n, scale = 1) {
-  if (n == null) return 't-none';
-  if (n < 0) return 't-neg';
-  if (n === 0) return 't-zero';
-  for (const [min, cls] of [[10000, 't-mega'], [5000, 't-100k'], [1000, 't-big'], [500, 't-good'], [100, 't-small']]) if (n >= min * scale) return cls;
-  return 't-none';
-}
+const tier = (n) => (n == null ? 't-none' : n < 0 ? 't-neg' : n === 0 ? 't-zero' : 't-up');
 const LANG = { english: 'EN', spanish: 'ES', russian: 'RU', vietnamese: 'VI', german: 'DE', polish: 'PL', french: 'FR', japanese: 'JA', portuguese: 'PT', korean: 'KO', indonesian: 'ID', finnish: 'FI', italian: 'IT', turkish: 'TR', arabic: 'AR' };
 const UPL = { yes: 'Active', rare: 'Rarely', no: 'Inactive' };
 // pic: only what a first screen shows gets its picture in the page itself. The others would share a phone's line with the
@@ -520,7 +514,7 @@ function rankMoves(creators) {
 function staticRow(c, rank, move, names) {
   const lang = (c.language || 'English').trim().toLowerCase();
   // the per-period value is always written now; null means "—" (e.g. after a growth reset), so no fallback
-  const pill = (d, scale) => `<span class="pill ${tier(d, scale)}">${fmtG(d)}</span>`;
+  const pill = (d) => `<span class="pill ${tier(d)}">${fmtG(d)}</span>`;
   const num = (cls, v, text) => `<span class="${cls}${v == null ? ' dim' : ''}">${text}</span>`;
   const moved = move ? `<span class="rk-d ${move > 0 ? 'up' : 'down'}" title="${move > 0 ? 'Up' : 'Down'} ${Math.abs(move)} place${Math.abs(move) === 1 ? '' : 's'} in the last 24h">${move > 0 ? '▲' : '▼'}${Math.abs(move)}</span>` : '';
   const tags = `<span class="tag ${c.type === 'shorts' ? 'shorts' : 'regular'}">${c.type === 'shorts' ? 'Shorts' : 'Longform'}</span>`
@@ -535,9 +529,9 @@ function staticRow(c, rank, move, names) {
     + `<td class="c-views" data-label="Views">${num('tnum', c.totalViews, fmtN(c.totalViews))}</td>`
     + `<td class="c-vpv" data-label="Views per video">${num('tnum', c.medianViews, fmtN(c.medianViews))}</td>`
     + `<td class="c-uploads" data-label="Total uploads">${num('tnum', c.videoCount, c.videoCount == null ? '—' : c.videoCount.toLocaleString('en-US'))}</td>`
-    + `<td class="c-recent" data-label="Uploads 24h"><span class="recent-n${c.uploads1d ? '' : ' zero'}">${c.uploads1d ?? '—'}</span></td>`
-    + `<td class="c-g1" data-label="Sub growth">${pill(c.subGrowth1d, 1)}</td>`
-    + `<td class="c-g2" data-label="View growth">${pill(c.viewGrowth1d, 100)}</td>`
+    + `<td class="c-recent" data-label="Uploads, 24h"><span class="recent-n${c.uploads1d ? '' : ' zero'}">${c.uploads1d ?? '—'}</span></td>`
+    + `<td class="c-g1" data-label="Subs, 24h">${pill(c.subGrowth1d)}</td>`
+    + `<td class="c-g2" data-label="Views, 24h">${pill(c.viewGrowth1d)}</td>`
     + `<td class="c-upl" data-label="Uploading"><span class="status ${esc(c.uploading)}"><i></i>${c.uploading === 'no' && c.movedOn ? 'Moved on' : UPL[c.uploading] || '—'}</span></td>`
     + `</tr>`;
 }

@@ -374,8 +374,8 @@ function keyHtml(c) {
       const n = c[`uploads${state.uploadWin}d`];
       return val(n == null ? '—' : n + (state.uploadWin === 28 && c.uploadsCapped ? '+' : ''), `upload${n === 1 ? '' : 's'} · ${win}`, !n);
     }
-    case 'subGrowth': { const d = subDelta(c); return `<span class="key-val"><span class="pill ${growthTier(d, 1)}">${fmtG(d)}</span><span class="unit">subs · ${win}</span></span>`; }
-    case 'viewGrowth': { const d = viewDelta(c); return `<span class="key-val"><span class="pill ${growthTier(d, 100)}">${fmtG(d)}</span><span class="unit">views · ${win}</span></span>`; }
+    case 'subGrowth': { const d = subDelta(c); return `<span class="key-val"><span class="pill ${tier(d)}">${fmtG(d)}</span><span class="unit">subs · ${win}</span></span>`; }
+    case 'viewGrowth': { const d = viewDelta(c); return `<span class="key-val"><span class="pill ${tier(d)}">${fmtG(d)}</span><span class="unit">views · ${win}</span></span>`; }
     case 'uploading': return statusHtml(c);
     default: return val(fmtSubs(c.subscribers), '', c.subscribers == null);
   }
@@ -486,14 +486,12 @@ function favsWithNews() {
   const { at } = favSeen(); if (!at) { saveFavSeen({ at: night }); return []; }
   return state.creators.filter((c) => isFav(c) && !isGone(c) && c.lastUploadAt > at).sort((a, b) => b.lastUploadAt - a.lastUploadAt);
 }
-// The sentence above the list makes room for the news. It stays there unseen, so the page doesn't move.
+// A line above the list, only when there is news
 function favIntro(news) {
-  const el = $('#intro-text'); if (!el) return;       // (an older copy of the page)
-  let was = $('.intro-was', el);
-  if (!news.length) { if (was) { el.replaceChildren(...was.childNodes); el.classList.remove('news'); } return; }
-  if (!was) { was = document.createElement('span'); was.className = 'intro-was'; was.append(...el.childNodes); el.append(was, document.createElement('span')); el.classList.add('news'); }
+  const el = $('#fav-line'); if (!el) return;       // (an older copy of the page)
   const name = (c, max) => { const l = [...c.name.trim()]; return esc(l.length > max ? l.slice(0, max - 1).join('').trim() + '…' : l.join('')); }, n = news.length;
-  setHtml(el.lastChild, `<a href="#favourites">${n === 2 ? `${name(news[0], 24)} and ${name(news[1], 24)}` : name(news[0], 32) + (n > 2 ? ` and ${n - 1} more of your favourites` : '')} uploaded since you last looked.</a>`);
+  el.hidden = !n;
+  setHtml(el, !n ? '' : `<a href="#favourites">${n === 2 ? `${name(news[0], 24)} and ${name(news[1], 24)}` : name(news[0], 32) + (n > 2 ? ` and ${n - 1} more of your favourites` : '')} uploaded since you last looked.</a>`);
 }
 // The tab itself: videos of the last 7 days and milestones. The videos are in the creators' own small files, which are
 // only downloaded here.
@@ -558,8 +556,7 @@ function favVidsHtml(who, files, before, from, shown = []) {
 const crFavBtn = (c) => `<button class="btn${isFav(c) ? ' fav-on' : ''}" type="button" data-cr="fav" id="cr-fav">${isFav(c) ? '★ Favourite' : '☆ <span class="m-hide">Add to favourites</span><span class="m-show">Favourite</span>'}</button>`;
 function rowHtml(c) {
   const sd = subDelta(c), vd = viewDelta(c);
-  // Only label the period when it differs from the one in the column header
-  const pill = (d, kind, scale) => growthCellHtml(c, d, kind, scale);
+  const pill = (d, kind) => growthCellHtml(c, d, kind);
   const r = c._rank;
   const tags = [
     `<span class="tag ${c.type === 'shorts' ? 'shorts' : 'regular'}">${c.type === 'shorts' ? 'Shorts' : 'Longform'}</span>`,
@@ -576,9 +573,9 @@ function rowHtml(c) {
     <td class="c-views" data-label="Views"><span class="tnum${c.totalViews == null ? ' dim' : ''}">${fmtN(c.totalViews)}</span></td>
     <td class="c-vpv" data-label="Views per new video"><span class="tnum${c.medianViews == null ? ' dim' : ''}">${fmtN(c.medianViews)}</span></td>
     <td class="c-uploads" data-label="Total uploads"><span class="tnum${c.videoCount == null ? ' dim' : ''}">${c.videoCount == null ? '—' : c.videoCount.toLocaleString('en-US')}</span></td>
-    <td class="c-recent" data-label="Uploads ${state.uploadWin === 1 ? '24h' : state.uploadWin + 'd'}">${recentHtml(c)}</td>
-    <td class="c-g1" data-label="Sub growth">${pill(sd, 'subs', 1)}</td>
-    <td class="c-g2" data-label="View growth">${pill(vd, 'views', 100)}</td>
+    <td class="c-recent" data-label="${perName('Uploads')}">${recentHtml(c)}</td>
+    <td class="c-g1" data-label="${perName('Subs')}">${pill(sd, 'subs')}</td>
+    <td class="c-g2" data-label="${perName('Views')}">${pill(vd, 'views')}</td>
     <td class="c-upl" data-label="Uploading">${statusHtml(c)}</td>
     <td class="c-open"><button type="button" data-act="details">Graphs &amp; details</button><a href="${esc(ytLink(c))}" target="_blank" rel="noopener">Open on YouTube ↗</a></td>
     <td class="c-admin admin-only">
@@ -678,10 +675,10 @@ function settleRows() {
   for (const tr of rows) if (patchRow(tr) && performance.now() - t > 8) { settleSoon(); return; }
   fillRows();
 }
-function growthCellHtml(c, d, kind, scale) {
+function growthCellHtml(c, d, kind) {
   return (d == null
     ? `<span class="pill t-none" title="${state.uploadWin === 1 && isWeekly(c) ? 'No upload for over a year, so checked once a week' : `Not enough history for ${winLabel()} yet`}">—</span>`
-    : `<span class="pill ${growthTier(d, scale)}" title="${kind === 'subs' ? 'Subscribers' : 'Views'} gained in the last ${winLabel()}">${fmtG(d)}</span>`)
+    : `<span class="pill ${tier(d)}" title="${kind === 'subs' ? 'Subscribers' : 'Views'} gained in the last ${winLabel()}">${fmtG(d)}</span>`)
     + `<button class="row-btn x g-null admin-only" data-act="null-${kind}" title="Reset this growth: ignore everything before today (removes one-off jumps for good)">✕</button>`;
 }
 // Rows remember which period, sort and search they were last made for. A row is only brought up to date when it's
@@ -708,16 +705,17 @@ function patchPeriod(tr) {
   const c = creatorById.get(Number(tr.dataset.id)); if (!c) return;
   const cell = (k) => tr.querySelector('.' + k);
   cell('c-rank').innerHTML = rankCellHtml(c);
-  const rc = cell('c-recent'); rc.innerHTML = recentHtml(c); rc.dataset.label = `Uploads ${state.uploadWin === 1 ? '24h' : state.uploadWin + 'd'}`;
-  cell('c-g1').innerHTML = growthCellHtml(c, subDelta(c), 'subs', 1);
-  cell('c-g2').innerHTML = growthCellHtml(c, viewDelta(c), 'views', 100);
+  const rc = cell('c-recent'); rc.innerHTML = recentHtml(c); rc.dataset.label = perName('Uploads');
+  const g1 = cell('c-g1'), g2 = cell('c-g2');
+  g1.innerHTML = growthCellHtml(c, subDelta(c), 'subs'); g1.dataset.label = perName('Subs');
+  g2.innerHTML = growthCellHtml(c, viewDelta(c), 'views'); g2.dataset.label = perName('Views');
   tr._win = state.uploadWin;
 }
 
 /* ═══════════════ COLUMNS (show/hide, saved in this browser) ═══════════════ */
-const COLS = [
-  ['views', 'Views'], ['vpv', 'Per video'], ['uploads', 'Uploads'], ['recent', 'Recent uploads'],
-  ['g1', 'Sub growth'], ['g2', 'View growth'], ['upl', 'Uploading'],
+const COLS = [                // 1: follows the period
+  ['views', 'Views'], ['vpv', 'Per video'], ['uploads', 'Uploads'], ['recent', 'Uploads', 1],
+  ['g1', 'Subs', 1], ['g2', 'Views', 1], ['upl', 'Uploading'],
 ];
 const hiddenCols = new Set((() => { try { return JSON.parse(localStorage.getItem('gtag-hidecols') || '[]'); } catch (e) { return []; } })());
 // Columns turned on by hand that would otherwise hide themselves (Per video, while there's no data for it)
@@ -734,7 +732,7 @@ function renderColsPop() {
   const tooNarrow = (k) => !colHidden(k) && getComputedStyle($(`#tbl thead th.c-${k}`)).display === 'none';
   const note = (k) => (noData(k) ? '<small title="No data for this column yet. It fills in after the nightly update">no data yet</small>' : tooNarrow(k) ? '<small title="Hidden because the window is too narrow">wider window</small>' : '');
   $('#cols-pop').innerHTML = '<div class="pop-title">Columns</div>'
-    + COLS.map(([k, label]) => `<label class="col-opt"><input type="checkbox" data-col="${k}"${colHidden(k) ? '' : ' checked'}>${label}${note(k)}</label>`).join('')
+    + COLS.map(([k, label, per]) => `<label class="col-opt"><input type="checkbox" data-col="${k}"${colHidden(k) ? '' : ' checked'}>${per ? perName(label) : label}${note(k)}</label>`).join('')
     + `<div class="cols-foot"><span>Saved in this browser</span><button type="button" data-cols="all">Show all</button></div>`;
 }
 function setCol(k, on) {

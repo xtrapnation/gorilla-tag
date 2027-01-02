@@ -124,7 +124,7 @@ function renderRankings() {
   const growthKey = (isSubs ? 'subGrowth' : 'viewGrowth') + w + 'd', size = (c) => (isSubs ? c.subscribers : c.totalViews);
   const sizeText = (c) => (isSubs ? fmtSubs(c.subscribers) : fmtN(c.totalViews));
   const live = state.creators.filter((c) => !isGone(c));
-  const colour = (d) => tier(d, (isSubs ? 1 : 100) * w);   // by this window's period, which can differ from the list's
+  const colour = tier;
   const pctTxt = (p) => '+' + (p * 100).toFixed(p >= 0.1 ? 0 : 1) + '%';
   let rows = [], desc = '';
   // % of where they started; only channels big enough that YouTube's rounding doesn't make the number up
@@ -277,12 +277,20 @@ document.fonts?.addEventListener?.('loadingdone', () => fitMovers());
 // clearly older than that (more than an hour), it's the time of the middle one.
 const middleFetch = perList(() => medianOf(state.creators.map((c) => c.fetchedAt).filter(Boolean)));
 const numbersFrom = () => { const at = middleFetch(); return at && Date.parse(state.updatedAt) - at > 36e5 ? at : state.updatedAt; };
+function renderNext() {
+  const el = $('#upd-info'), at = nextUpdateAt(); if (!el || !at) return;
+  const left = at - Date.now(), h = Math.round(left / 36e5);
+  const t = new Date(numbersFrom()).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  setHtml(el, `<span>Last update</span><b>${t}</b><span>Next update</span><b>${left < 18e5 ? 'Any time now' : `Around ${nightTime()}, in about ${h === 1 ? 'an hour' : h + ' hours'}`}</b><small>It can be a few hours later.</small>`);
+}
 function renderUpdated() {
+  const night = $('#night-at'); if (night && nextUpdateAt()) night.textContent = `usually around ${nightTime()} your time`;     // in "How to read this table"
+  renderNext();
   const el = $('#upd-text');
   // (until the list is there, or when it can't be loaded: the date of the numbers in the page itself)
   const text = state.updatedAt ? timeAgo(numbersFrom()) : el.textContent;
   if (el.textContent !== text) el.textContent = text; // runs every minute: only touch the page when it changes
-  $('#changelog-btn').title = (state.updatedAt ? 'Last updated ' + new Date(numbersFrom()).toLocaleString('en-US') + '. ' : '') + "Click for what's new";
+  $('#changelog-btn').title = (state.updatedAt ? 'Last updated ' + new Date(numbersFrom()).toLocaleString('en-US') + '. ' : '') + "Click for the next update and what's new";
 }
 
 /* ═══════════════ HIGHLIGHTS ═══════════════ */

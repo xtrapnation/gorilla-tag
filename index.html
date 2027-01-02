@@ -41,19 +41,19 @@
   // Apply the saved theme before first paint (no flash of the wrong theme)
   try { if (localStorage.getItem('gd-theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (e) {}
 </script>
-<link rel="stylesheet" href="css/site.css?v=1.2.1">
-<script defer src="js/core.js?v=1.2.1"></script>
-<script defer src="js/pack.js?v=1.2.1"></script>
-<script defer src="js/milestones.js?v=1.2.1"></script>
-<script defer src="js/data.js?v=1.2.1"></script>
-<script defer src="js/overview.js?v=1.2.1"></script>
-<script defer src="js/list.js?v=1.2.1"></script>
-<script defer src="js/charts.js?v=1.2.1"></script>
-<script defer src="js/creator.js?v=1.2.1"></script>
-<script defer src="js/milestones-page.js?v=1.2.1"></script>
-<script defer src="js/public.js?v=1.2.1"></script>
-<script defer src="js/visits.js?v=1.2.1"></script>
-<script defer src="js/app.js?v=1.2.1"></script>
+<link rel="stylesheet" href="css/site.css?v=1.3.0">
+<script defer src="js/core.js?v=1.3.0"></script>
+<script defer src="js/pack.js?v=1.3.0"></script>
+<script defer src="js/milestones.js?v=1.3.0"></script>
+<script defer src="js/data.js?v=1.3.0"></script>
+<script defer src="js/overview.js?v=1.3.0"></script>
+<script defer src="js/list.js?v=1.3.0"></script>
+<script defer src="js/charts.js?v=1.3.0"></script>
+<script defer src="js/creator.js?v=1.3.0"></script>
+<script defer src="js/milestones-page.js?v=1.3.0"></script>
+<script defer src="js/public.js?v=1.3.0"></script>
+<script defer src="js/visits.js?v=1.3.0"></script>
+<script defer src="js/app.js?v=1.3.0"></script>
 <script>/* This waits for the stylesheet. From there the browser shows the page while it is still reading it; without this line it works through
    all of it first, and a phone shows nothing for about a second longer.
    The list is asked for here and not further up, because the server often sends it before the styles, and nothing shows until those are in. */
@@ -110,8 +110,9 @@
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add
       </button>
       <div class="pop-wrap">
-        <button class="btn chip-btn" id="changelog-btn" title="What's new" aria-expanded="false" aria-controls="changelog"><span class="sync-dot" id="sync-dot"></span><span id="upd-chip"><span class="chip-txt-long">Updated </span><span id="upd-text"></span></span><span class="chip-sep" aria-hidden="true"></span><span class="v-txt" id="version-txt">v1.2</span><span class="sr-only">, what's new</span></button>
+        <button class="btn chip-btn" id="changelog-btn" title="What's new" aria-expanded="false" aria-controls="changelog"><span class="sync-dot" id="sync-dot"></span><span id="upd-chip"><span class="chip-txt-long">Updated </span><span id="upd-text"></span></span><span class="chip-sep" aria-hidden="true"></span><span class="v-txt" id="version-txt">v1.3</span><span class="sr-only">, what's new</span></button>
         <div class="popover" id="changelog">
+          <p class="upd-info" id="upd-info"></p>
           <h2 class="pop-title">What's new</h2>
           <div id="changelog-list"></div>
         </div>
@@ -134,6 +135,8 @@
       <a href="#compare" data-view="compare"><svg class="tab-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-6"/></svg>Compare</a>
       <a href="#milestones" data-view="milestones"><svg class="tab-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 22V4"/><path d="M4 4h13l-2.5 4L17 12H4"/></svg>Milestones</a>
       <a href="#favourites" data-view="favourites"><svg class="tab-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></svg>Favourites<span class="fav-n" id="fav-n"></span></a>
+      <a href="higher-or-lower/" class="tab-game" title="Today's game: who has more subscribers?"><svg class="tab-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4v16M4 8l4-4 4 4M16 20V4M12 16l4 4 4-4"/></svg>Today's game</a>
+      <a class="ytb ytb-top v-list" href="https://www.youtube.com/" target="_blank" rel="noopener"><img src="developed-with-youtube.png" width="195" height="24" alt="Developed with YouTube"></a>
     </div>
   </nav>
   <div class="fetch-bar" id="fetch-bar">
@@ -173,7 +176,7 @@
         </a>
         <button class="card kpi" type="button" id="k-active-card" aria-pressed="false" title="Show only active creators in the list" style="--c: var(--green)">
           <span class="kpi-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg></span>
-          <span class="kpi-label">Active creators</span>
+          <span class="kpi-label">Active<span class="m-hide"> creators</span></span>
           <span class="kpi-val" id="k-active"></span>
           <span class="kpi-sub kpi-meter-row"><span id="k-active-sub"></span><span class="meter" id="k-meter"></span></span>
         </button>
@@ -181,7 +184,7 @@
 
       <div class="card movers" role="group" aria-labelledby="h-movers">
         <div class="movers-head">
-          <h3 class="movers-title" id="h-movers"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 17 6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>Top movers</h3>
+          <h3 class="movers-title" id="h-movers"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 17 6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg><span class="m-hide">Top movers</span><span class="m-show">Movers</span></h3>
           <div class="seg" role="group" aria-label="Movers by" id="movers-seg">
             <button class="on" data-kind="views" aria-pressed="true">Views</button>
             <button data-kind="subs" aria-pressed="false">Subs</button>
@@ -189,13 +192,12 @@
           <select class="select sm" id="movers-period" aria-label="Period for top movers"><option value="1">24h</option><option value="7">7d</option><option value="28">28d</option></select>
         </div>
         <div id="movers-list"></div>
-        <a class="movers-all" id="movers-all" href="#rankings?l=gains&amp;k=views">View all<span class="sr-only"> top movers</span><span aria-hidden="true"> →</span></a>
+        <a class="movers-all" id="movers-all" href="#rankings?l=gains&amp;k=views"><span class="m-hide">View all</span><span class="m-show">All</span><span class="sr-only"> top movers</span><span aria-hidden="true"> →</span></a>
       </div>
     </section>
   </div>
 
-  <!-- the footer is below the whole list, so the pages people look for are linked here too -->
-  <div class="wrap"><div class="list-intro v-list"><p><span id="intro-text">Gorilla Tag YouTubers ranked by subscribers, updated every night. See the <a href="most-subscribed-gorilla-tag-youtubers/">top 100</a>, <a href="gilla-youtubers/">Gilla YouTubers</a>, <a href="gorilla-tag-youtubers-to-watch/">YouTubers to watch</a> or <a href="c/">all creators</a>.</span> Today's game: <a href="higher-or-lower/">who has more subscribers?</a></p><a class="ytb" href="https://www.youtube.com/" target="_blank" rel="noopener"><img src="developed-with-youtube.png" width="195" height="24" alt="Developed with YouTube"></a></div></div>
+  <div class="wrap v-list" id="fav-line" role="status" hidden></div>
 
   <!-- Favourites: what they uploaded lately (renderFavNews in js/list.js). With favourites its place is kept from the start -->
   <section class="wrap" id="fav-news" aria-labelledby="fav-news-h" hidden>
@@ -252,9 +254,9 @@
           <option value="totalViews">Sort: Views</option>
           <option value="medianViews">Sort: Views per new video</option>
           <option value="videoCount">Sort: Total uploads</option>
-          <option value="recent">Sort: Recent uploads</option>
-          <option value="subGrowth">Sort: Sub growth</option>
-          <option value="viewGrowth">Sort: View growth</option>
+          <option value="recent" data-per="Sort: Uploads">Sort: Uploads, 24h</option>
+          <option value="subGrowth" data-per="Sort: Subs">Sort: Subs, 24h</option>
+          <option value="viewGrowth" data-per="Sort: Views">Sort: Views, 24h</option>
           <option value="uploading">Sort: Upload status</option>
           <option value="name">Sort: Name</option>
         </select>
@@ -277,6 +279,7 @@
         </span>
         <button class="btn sm" id="compact-btn" type="button" aria-label="Compact" aria-pressed="false" title="Compact rows: fit more creators on screen"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg><span class="tb-lbl">Compact</span></button>
         <button class="btn ghost sm" id="clear-btn" title="Clear search and filters">Clear filters</button>
+        <a class="ytb ytb-list" href="https://www.youtube.com/" target="_blank" rel="noopener"><img src="developed-with-youtube.png" width="195" height="24" alt="Developed with YouTube"></a>
         <span class="count" id="count" role="status"></span>
       </div>
     </div>
@@ -301,9 +304,9 @@
             <th class="c-views" data-sort="totalViews" title="Total views across the whole channel"><button type="button" class="th-sort">Views<span class="arrow"></span></button></th>
             <th class="c-vpv" data-sort="medianViews" title="Typical views of the channel's last 10 uploads (2+ days old). Live streams are left out when there are enough other videos"><button type="button" class="th-sort">Per video<span class="arrow"></span></button></th>
             <th class="c-uploads" data-sort="videoCount" title="Total videos on the channel"><button type="button" class="th-sort">Uploads<span class="arrow"></span></button></th>
-            <th class="c-recent" data-sort="recent" title="Videos uploaded in the chosen period (24h / 7d / 28d), as of the last update"><button type="button" class="th-sort">Recent uploads<span class="arrow"></span></button></th>
-            <th class="c-g1" data-sort="subGrowth" title="Subscribers gained in the chosen period. Colour shows the size of the gain, red means a loss"><button type="button" class="th-sort">Sub growth<span class="arrow"></span></button><button class="col-reset admin-only" data-reset="subs" title="Reset sub growth for every creator" aria-label="Reset sub growth for every creator">↺</button></th>
-            <th class="c-g2" data-sort="viewGrowth" title="Views gained in the chosen period, corrected for videos being unlisted or relisted"><button type="button" class="th-sort">View growth<span class="arrow"></span></button><button class="col-reset admin-only" data-reset="views" title="Reset view growth for every creator" aria-label="Reset view growth for every creator">↺</button></th>
+            <th class="c-recent" data-sort="recent" title="Videos uploaded in the chosen period (24h / 7d / 28d), as of the last update"><button type="button" class="th-sort"><span data-per="Uploads">Uploads, 24h</span><span class="arrow"></span></button></th>
+            <th class="c-g1" data-sort="subGrowth" title="Subscribers gained in the chosen period (24h / 7d / 28d). ▲ is a gain, ▼ is a loss"><button type="button" class="th-sort"><span data-per="Subs">Subs, 24h</span><span class="arrow"></span></button><button class="col-reset admin-only" data-reset="subs" title="Reset sub growth for every creator" aria-label="Reset sub growth for every creator">↺</button></th>
+            <th class="c-g2" data-sort="viewGrowth" title="Views gained in the chosen period (24h / 7d / 28d), corrected for videos being unlisted or relisted. ▲ is a gain, ▼ is a loss"><button type="button" class="th-sort"><span data-per="Views">Views, 24h</span><span class="arrow"></span></button><button class="col-reset admin-only" data-reset="views" title="Reset view growth for every creator" aria-label="Reset view growth for every creator">↺</button></th>
             <th class="c-upl" data-sort="uploading" title="How often the creator uploads: Active, Rarely or Inactive"><button type="button" class="th-sort">Uploading<span class="arrow"></span></button></th>
             <th class="c-open" hidden>Details</th>
             <th class="th-center admin-only">Admin</th>
@@ -392,6 +395,7 @@
       </div></div>
     </section>
 
+    <div class="list-intro v-list"><p><span id="intro-text">Gorilla Tag YouTubers ranked by subscribers, updated every night. See the <a href="most-subscribed-gorilla-tag-youtubers/">top 100</a>, <a href="gilla-youtubers/">Gilla YouTubers</a>, <a href="gorilla-tag-youtubers-to-watch/">YouTubers to watch</a> or <a href="c/">all creators</a>.</span> Today's game: <a href="higher-or-lower/">who has more subscribers?</a></p></div>
     <footer class="foot" id="foot" tabindex="-1">
       <a class="ytb" href="https://www.youtube.com/" target="_blank" rel="noopener"><img src="developed-with-youtube.png" width="195" height="24" alt="Developed with YouTube" loading="lazy"></a>
       <!-- the links between the markers are rewritten every night by scripts/update-stats.mjs: only lists that exist -->
@@ -426,16 +430,12 @@
 <dialog id="dlg-legend" aria-labelledby="legend-title">
   <div class="dlg-head"><h2 class="dlg-title" id="legend-title">How to read this table</h2><button class="btn icon ghost" data-close aria-label="Close">✕</button></div>
   <div class="dlg-body">
-    <h3 class="legend-sec">Growth colours</h3>
-    <div class="legend-grid">
-      <span class="pill t-mega">10K+</span><span class="pill t-100k">5K+</span>
-      <span class="pill t-big">1K+</span><span class="pill t-good">500+</span>
-      <span class="pill t-small">100+</span><span class="pill t-none">Under 100</span>
-      <span class="pill t-neg">Losing</span>
-    </div>
-    <p class="hint">Subscribers gained <b>per day</b> of the chosen period, so for 7d, pink means 70K+. View growth uses the same colours at 100 times the numbers.</p>
+    <h3 class="legend-sec">Growth</h3>
+    <div class="legend-row"><span class="pill t-up">+1.2K</span> Gained in the chosen period</div>
+    <div class="legend-row"><span class="pill t-neg">−1.2K</span> Lost in the chosen period</div>
+    <p class="hint">The column names say which period it is, like <b>Subs, 24h</b>.</p>
     <h3 class="legend-sec">Growth window</h3>
-    <p class="hint">Use the <b>Period</b> switch (24h / 7d / 28d) to choose how far back growth, recent uploads and top movers look. Stats are saved once a day, <span id="night-at">just after midnight in California</span>. 7d needs a week of history, 28d needs four weeks. YouTube rounds subscriber counts, so smaller channels can go a few days without a visible change.</p>
+    <p class="hint">Use the <b>Period</b> switch (24h / 7d / 28d) to choose how far back growth, recent uploads and top movers look. Stats are saved once a day, <span id="night-at">usually in the morning in California</span>. 7d needs a week of history, 28d needs four weeks. YouTube rounds subscriber counts, so smaller channels can go a few days without a visible change.</p>
     <h3 class="legend-sec">Rank changes</h3>
     <div class="legend-row"><span class="rk-d up">▲3</span> Moved up 3 places in the chosen period</div>
     <div class="legend-row"><span class="rk-d down">▼2</span> Moved down 2 places</div>

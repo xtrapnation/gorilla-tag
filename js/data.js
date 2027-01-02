@@ -196,13 +196,11 @@ function findCreator(key) {
   return creatorIndex.get(String(key)) || null;
 }
 
-// When the nightly update runs (just after midnight in California), in the reader's own time, like "10:00"
-function nightTime() {
-  const day = new Date().toISOString().slice(0, 10), hour = (t) => Number(new Date(t).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' }));
-  const t = [7, 8].map((h) => Date.parse(`${day}T0${h}:35:00Z`)).find((x) => hour(x) === 0);      // (summer and winter time)
-  return new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-}
-if ($('#night-at')) $('#night-at').textContent = `around ${nightTime()} your time`;     // in the Legend (not in an older copy of the page)
+// The update runs once a day, but not at a fixed time: GitHub often starts it hours late. So the best guess for the next
+// one is a day after the last one.
+const nextUpdateAt = () => { const at = new Date(state.statsAt || state.updatedAt || NaN).getTime(); return at ? at + 864e5 : null; };
+// In the reader's own time, to the nearest hour, like "5 PM"
+const nightTime = () => { const at = nextUpdateAt(); return at ? new Date(Math.round(at / 36e5) * 36e5).toLocaleTimeString('en-US', { hour: 'numeric' }) : ''; };
 // ── "This period fills in on …" banner ──
 const periodReady = (w) => state.creators.some((c) => c[`subGrowth${w}d`] != null || c[`viewGrowth${w}d`] != null);
 function periodReadyDate(w) {
@@ -211,6 +209,7 @@ function periodReadyDate(w) {
   return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles' });
 }
 function renderPeriodNote() {
+  renderPerNames();
   $$('.win-pick [data-win]').forEach((b) => {
     const w = Number(b.dataset.win);
     const soon = !!state.source && state.source !== 'none' && !periodReady(w);
@@ -227,12 +226,12 @@ function renderPeriodNote() {
   note.innerHTML = `
     <span class="pn-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
     <span>${overdue
-      ? `<b>${name} growth</b> should appear after the next nightly update (around ${nightTime()} your time).`
+      ? `<b>${name} growth</b> should appear after the next nightly update (usually around ${nightTime()} your time).`
       : `<b>${name} growth starts filling in on ${due}.</b> It needs ${w === 1 ? 'two nights' : `${w} days`} of daily snapshots. Until then, growth shows "—" for this period.`}</span>
     ${overdue || w === 1 ? '' : `<span class="pn-meter"><span><i style="width:${Math.min(100, (daysHave / w) * 100)}%"></i></span>${Math.min(daysHave, w)} of ${w} days</span>`}
     ${w === 1 ? '' : '<button class="btn sm" type="button" data-win-switch="1">Show 24h</button>'}`;
   note.hidden = false;
 }
 
-// Growth colours are per day of the selected period, so a 7-day gain needs 7× the 24h gain for the same colour.
-const growthTier = (d, base) => tier(d, base * winKey());
+// The names of the columns and sort choices that follow the period
+function renderPerNames() { $$('[data-per]').forEach((el) => { const t = perName(el.dataset.per); if (el.textContent !== t) el.textContent = t; }); }

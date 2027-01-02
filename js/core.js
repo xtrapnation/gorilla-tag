@@ -50,6 +50,7 @@ const YT = 'https://www.googleapis.com/youtube/v3';
 
 // Newest first. The header button shows the first version. date = when it went live (YYYY-MM-DD), shown in the "What's new" list.
 const UPDATES = [
+  { version: '1.3', date: '2027-01-02', text: 'The list starts higher on the page, above all on phones. Growth columns say which period they show, and gains and losses have arrows instead of many colours. "Updated" at the top also says when the next numbers come. The tracker has the game\'s own logo.' },
   { version: '1.2', date: '2026-12-25', text: 'Every day has a new game: who has more subscribers? Favourites start with their newest videos, can be taken to another device with a link, and show when somebody uploaded since you last looked. A creator, two creators side by side or your favourites become a picture to post. A creator\'s window shows similar channels and the next milestone, and links to a creator open faster. Top uploads shows one video per creator, no live streams, and has a switch between Gorilla Tag and Gilla. New lists: small YouTubers to watch, and YouTubers who stopped uploading. On phones a window closes when you pull it down.' },
   { version: '1.1', date: '2026-12-25', text: 'Now with 1,300+ creators. Top uploads shows big pictures, and a creator opens with their videos first. Compare and Favourites suggest creators to start with. Search copes with typing mistakes. On phones the search box comes first and all filters are behind one button. There is a button to the Gorilla Tag tracker. Graphs show the last 7 or 28 days. The tracker has a new name and logo.' },
   { version: '1.0', date: '2026-12-23', text: 'The Gorilla Tag tracker is here: subscribers, views, daily growth, rankings, top uploads, compare and milestones. Channels that make Gilla videos are in it too.' },
@@ -173,20 +174,11 @@ const fmtPct = (p) => { const s = Math.abs(p).toFixed(Math.abs(p) >= 9.95 ? 0 : 
 // Growth over the selected period (24h / 7d / 28d), computed nightly from daily history. null = "—" (not known yet, or reset)
 const winKey = () => state.uploadWin;
 const winLabel = (w = winKey()) => (w === 1 ? '24h' : w + 'd');
+const perName = (what) => `${what}, ${winLabel()}`;     // "Subs, 24h": columns that follow the period
 const subDelta = (c) => c[`subGrowth${winKey()}d`] ?? null;
 const viewDelta = (c) => c[`viewGrowth${winKey()}d`] ?? null;
-// Views grow ~100× faster than subs, so they get a 100× scale (otherwise every view pill is pink).
-function tier(n, scale = 1) {
-  if (n == null) return 't-none';
-  if (n < 0) return 't-neg';
-  if (n === 0) return 't-zero';
-  if (n >= 10000 * scale) return 't-mega';
-  if (n >= 5000 * scale) return 't-100k';
-  if (n >= 1000 * scale) return 't-big';
-  if (n >= 500 * scale) return 't-good';
-  if (n >= 100 * scale) return 't-small';
-  return 't-none';
-}
+// How a gain looks: ▲ up, ▼ down (the arrows are in the styles), nothing for no change or no number
+const tier = (n) => (n == null ? 't-none' : n < 0 ? 't-neg' : n === 0 ? 't-zero' : 't-up');
 function timeAgo(ts) {
   if (!ts) return '';
   const m = Math.floor((Date.now() - new Date(ts).getTime()) / 60000);
